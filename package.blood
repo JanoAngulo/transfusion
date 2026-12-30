@@ -1,0 +1,6 @@
+/// Transfusion: the converter of the Figma plugin. It turns a measured page into Figma layers.
+Package {
+    name: "w2f"
+    version: "0.2.0"
+    ffi: Ffi { symbols: ["w2f_convert"] }
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="blood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dc1f3a"/><stop offset=".45" stop-color="#b10d24"/><stop offset="1" stop-color="#80031f"/></linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="#0a0a0a"/>
+  <!-- The lowest layer melts: its front edge runs down as liquid. -->
+  <path fill="url(#blood)" d="M64 50 112 74V80C112 85 108 86 106 90 104 94 105 99 101 99S97 94 95 93C92 92 91 96 90 102 89 111 89 118 84 118S79 111 78 105C77 100 74 100 72 103 70 106 68 109 64 109S58 104 56 100C54 97 51 98 50 102 49 107 48 110 44 110S40 105 39 100C38 95 34 91 30 91 26 91 27 95 23 95S20 90 19 87C18 84 16 83 16 80V74Z"/>
+  <path fill="#dc1f3a" d="M64 50 112 74 64 98 16 74Z"/>
+  <path fill="#ff7c83" opacity=".9" d="M16 74 64 98 112 74V75.6L64 99.8 16 75.6Z"/>
+  <path fill="#0a0a0a" opacity=".55" d="M64 41 107 62.500 64 84 21 62.500Z"/>
+  <path fill="#80031f" d="M64 33 112 57 64 81 16 57Z"/>
+  <path fill="none" stroke="#ff4258" stroke-width="2" stroke-linejoin="round" d="M64 34.200 109.700 57 64 79.800 18.300 57Z"/>
+  <path fill="#f7f2f2" d="M64 12 112 36 64 60 16 36Z"/>
+  <path fill="#dc1f3a" d="M64 19 80 27 50 42 34 34Z"/>
+  <path fill="#c9c2c3" d="M85 29.500 98 36 90 40 77 33.500ZM72 36 85 42.500 64 53 51 46.500Z"/>
+</svg>

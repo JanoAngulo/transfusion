@@ -1,0 +1,117 @@
+// A small stand-in for Figma, for the tests. It refuses the same mistakes that Figma refuses.
+import type { Node, TextSpan } from "./types.ts";
+
+export function node(part: Partial<Node>): Node {
+  return {
+    kind: "frame", name: "", x: 0, y: 0, w: 10, h: 10, fills: [], stroke: [], radius: [], shadows: [], clip: false, opacity: 1,
+    layout: [], size_x: "fixed", size_y: "fixed", absolute: false, text: [], text_align: "left", image_fit: "fill", svg: "", children: [], ...part,
+  };
+}
+
+export function span(text: string, part: Partial<TextSpan> = {}): TextSpan {
+  return { text, family: "Inter", size: 16, weight: 400, italic: false, line_height: 0, letter_spacing: 0, color: { r: 0, g: 0, b: 0, a: 1 }, decoration: "none", gradient: [], ...part };
+}
+
+let nodes = 0;
+class FakeNode {
+  id = `node-${++nodes}`;
+  children: FakeNode[] = [];
+  parent: FakeNode | null = null;
+  removed = false;
+  x = 0;
+  y = 0;
+  width = 100;
+  height = 100;
+  layoutMode = "NONE";
+  ranges: Record<string, unknown>[] = [];
+  private sizing: Record<string, string> = {};
+  private text = "";
+  type: string;
+  loaded: Set<string>;
+  [key: string]: unknown;
+
+  constructor(type: string, loaded: Set<string>) { this.type = type; this.loaded = loaded; }
+  private data = new Map<string, string>();
+  setPluginData(key: string, value: string) { this.data.set(key, value); }
+  getPluginData(key: string) { return this.data.get(key) ?? ""; }
+  appendChild(child: FakeNode) { this.insertChild(this.children.length, child); }
+  insertChild(index: number, child: FakeNode) { child.leave(); child.parent = this; this.children.splice(index, 0, child); }
+  private leave() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+  remove() { this.leave(); this.removed = true; }
+  clone(): FakeNode {
+    const copy = new FakeNode(this.type, this.loaded);
+    const { id, parent, children, data, ...look } = this;
+    Object.assign(copy, structuredClone({ ...look, loaded: null }), { loaded: this.loaded, data: new Map(data) });
+    for (const child of this.children) copy.appendChild(child.clone());
+    return copy;
+  }
+  getStyledTextSegments() { return this.ranges; }
+  findAllWithCriteria({ types, pluginData }: { types: string[]; pluginData: { keys: string[] } }): FakeNode[] {
+    return this.children.flatMap((c) => [
+      ...(types.includes(c.type) && pluginData.keys.some((k) => c.getPluginData(k)) ? [c] : []), ...c.findAllWithCriteria({ types, pluginData }),
+    ]);
+  }
+  get absoluteBoundingBox(): { x: number; y: number; width: number; height: number } {
+    const outer = this.parent && this.parent.type !== "PAGE" ? this.parent.absoluteBoundingBox : { x: 0, y: 0 };
+    return { x: outer.x + this.x, y: outer.y + this.y, width: this.width, height: this.height };
+  }
+  resize(w: number, h: number) {
+    if (w < 0.01 || h < 0.01) throw new Error("size must be at least 0.01");
+    this.width = w; this.height = h;
+  }
+  private setSizing(axis: string, value: string) {
+    const inLayout = this.parent !== null && this.parent.layoutMode !== "NONE";
+    if (value === "FILL" && !inLayout) throw new Error("FILL needs an auto layout parent");
+    if (value === "HUG" && this.layoutMode === "NONE" && this.type !== "TEXT") throw new Error("HUG needs auto layout or text");
+    this.sizing[axis] = value;
+  }
+  get layoutSizingHorizontal() { return this.sizing.x; }
+  set layoutSizingHorizontal(value: string) { this.setSizing("x", value); }
+  get layoutSizingVertical() { return this.sizing.y; }
+  set layoutSizingVertical(value: string) { this.setSizing("y", value); }
+  get layoutPositioning() { return this.sizing.position; }
+  set layoutPositioning(value: string) {
+    if (this.parent === null || this.parent.layoutMode === "NONE") throw new Error("ABSOLUTE needs an auto layout parent");
+    this.sizing.position = value;
+  }
+  get characters() { return this.text; }
+  set characters(value: string) {
+    if (!this.loaded.has("Inter Regular")) throw new Error("load the font first");
+    this.text = value;
+  }
+  private range(start: number, end: number, key: string, value: unknown) {
+    if (end > this.text.length || start >= end) throw new Error("range is outside the text");
+    let found = this.ranges.find((r) => r.start === start && r.end === end);
+    if (!found) this.ranges.push((found = { start, end }));
+    found[key] = value;
+  }
+  setRangeFontName(s: number, e: number, v: { family: string; style: string }) {
+    if (!this.loaded.has(`${v.family} ${v.style}`)) throw new Error("load the font first");
+    this.range(s, e, "fontName", v);
+  }
+  setRangeFontSize(s: number, e: number, v: unknown) { this.range(s, e, "fontSize", v); }
+  setRangeFills(s: number, e: number, v: unknown) { this.range(s, e, "fills", v); }
+  setRangeLineHeight(s: number, e: number, v: unknown) { this.range(s, e, "lineHeight", v); }
+  setRangeLetterSpacing(s: number, e: number, v: unknown) { this.range(s, e, "letterSpacing", v); }
+  setRangeTextDecoration(s: number, e: number, v: unknown) { this.range(s, e, "textDecoration", v); }
+}
+
+export function fakeFigma(fonts = ["Inter Regular", "Inter Bold"]): any {
+  const loaded = new Set<string>(), created: FakeNode[] = [];
+  const currentPage = new FakeNode("PAGE", loaded);
+  currentPage.selection = [];
+  // Like Figma: a new layer lies on the page until it gets another parent.
+  const make = (type: string) => { const n = new FakeNode(type, loaded); created.push(n); currentPage.appendChild(n); return n; };
+  return {
+    created, currentPage,
+    createFrame: () => make("FRAME"),
+    createText: () => make("TEXT"),
+    createRectangle: () => make("RECTANGLE"),
+    createNodeFromSvg: (svg: string) => { if (svg === "broken") throw new Error("bad svg"); return make("FRAME"); },
+    viewport: { scrollAndZoomIntoView: () => {} },
+    createImage: (bytes: Uint8Array) => ({ hash: `hash-${bytes.length}` }),
+    base64Decode: (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)),
+    listAvailableFontsAsync: async () => fonts.map((f) => { const i = f.indexOf(" "); return { fontName: { family: f.slice(0, i), style: f.slice(i + 1) } }; }),
+    loadFontAsync: async (f: { family: string; style: string }) => { loaded.add(`${f.family} ${f.style}`); },
+  };
+}

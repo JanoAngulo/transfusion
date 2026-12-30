@@ -1,0 +1,189 @@
+/// Reads CSS values for colours, gradients, shadows and lengths (`namespace w2f.convert`).
+namespace w2f.convert
+
+/// The number at the start of a CSS value: `16px` gives 16. Anything else gives 0.
+pub fn px(css: str) -> f64 {
+    let end: u64 = 0
+    while end < css.len() && (is_number_byte(css.byte(end)) || is_exponent(css, end)) { end += 1 }
+    std.num.parse_f64(css[0..end]) catch { std.Malformed { .. } => 0.0 }
+}
+
+priv fn is_number_byte(b: u8) -> bool {
+    (b >= '0' && b <= '9') || b == '.' || b == '-'
+}
+
+/// `true` at the `e` and the `+` of a number such as `3.3e+07`. The browser writes very large and
+/// very small numbers in this way.
+priv fn is_exponent(css: str, at: u64) -> bool {
+    if css.byte(at) == '+' { return at > 0 && css.byte(at - 1) == 'e' }
+    if css.byte(at) != 'e' || at == 0 || at + 1 >= css.len() { return false }
+    let next = css.byte(at + 1)
+    next == '+' || next == '-' || (next >= '0' && next <= '9')
+}
+
+/// Splits `css` at each `mark` that is not inside brackets, and trims the parts.
+///
+/// `rgb(1, 2, 3), red` has three commas, but only one of them separates two values.
+pub fn split_outside(css: str, mark: u8) -> Vec<str> {
+    let parts: Vec<str> = []
+    let depth: u64 = 0
+    let start: u64 = 0
+    for i in 0..css.len() {
+        let b = css.byte(i)
+        if b == '(' { depth += 1 }
+        if b == ')' && depth > 0 { depth -= 1 }
+        if b == mark && depth == 0 {
+            parts.push(css[start..i].trim())
+            start = i + 1
+        }
+    }
+    parts.push(css[start..css.len()].trim())
+    parts.filter { p => !p.is_empty() }
+}
+
+/// The text between the brackets of `name(...)`, or `.None` if `css` is something else.
+priv fn arguments(css: str, name: str) -> Option<str> {
+    if css.starts_with("$name(") && css.ends_with(")") {
+        return .Some(css[name.len() + 1..css.len() - 1].clone())
+    }
+    .None
+}
+
+/// Reads `rgb(...)`, `rgba(...)` and `transparent`. The capture script turns all other colours
+/// into one of these.
+pub fn parse_color(css: str) -> Option<w2f.format.Color> {
+    if css == "transparent" { return .Some(w2f.format.Color { a: 0.0 }) }
+    let inside = arguments(css, "rgb") ?? arguments(css, "rgba") ?? return .None
+    let parts = split_outside(inside, ',')
+    if parts.len() < 3 { return .None }
+    let alpha = if parts.len() > 3 { px(parts[3]) } else { 1.0 }
+    .Some(w2f.format.Color { r: px(parts[0]) / 255.0, g: px(parts[1]) / 255.0, b: px(parts[2]) / 255.0, a: alpha })
+}
+
+/// Reads `linear-gradient(...)`. CSS gradients go down (180 degrees) if no angle is given.
+pub fn parse_gradient(css: str) -> Option<w2f.format.Fill> {
+    let inside = arguments(css, "linear-gradient") ?? return .None
+    let angle: f64 = 180.0
+    let stops: Vec<w2f.format.Stop> = []
+    // -1 marks a stop without a position. The last loop fills it in.
+    for part in split_outside(inside, ',') {
+        if part.ends_with("deg") {
+            angle = px(part)
+        } else if part.starts_with("to ") {
+            angle = side_angle(part)
+        } else {
+            let words = split_outside(part, ' ')
+            let color = parse_color(words[0]) ?? return .None
+            let at = if words.len() > 1 && words[1].ends_with("%") { px(words[1]) / 100.0 } else { -1.0 }
+            stops.push(w2f.format.Stop { at, color })
+        }
+    }
+    if stops.len() < 2 { return .None }
+    let last = stops.len() - 1
+    if stops[0].at < 0.0 { stops[0].at = 0.0 }
+    if stops[last].at < 0.0 { stops[last].at = 1.0 }
+    for i in 1..last {
+        if stops[i].at < 0.0 {
+            let next = i + 1
+            while stops[next].at < 0.0 { next += 1 }
+            let before = stops[i - 1].at
+            stops[i].at = before + (stops[next].at - before) / (next - i + 1).to_f64()
+        }
+    }
+    .Some(w2f.format.Fill { stops, angle })
+}
+
+priv fn side_angle(side: str) -> f64 {
+    match side {
+        "to top" => 0.0
+        "to right" => 90.0
+        "to left" => 270.0
+        "to right top" | "to top right" => 45.0
+        "to right bottom" | "to bottom right" => 135.0
+        "to left bottom" | "to bottom left" => 225.0
+        "to left top" | "to top left" => 315.0
+        _ => 180.0
+    }
+}
+
+/// Reads `box-shadow`. The browser writes the colour first, then x, y, blur and spread.
+pub fn parse_shadows(css: str) -> Vec<w2f.format.Shadow> {
+    let shadows: Vec<w2f.format.Shadow> = []
+    for part in split_outside(css, ',') {
+        let words = split_outside(part, ' ')
+        if words.len() < 5 { continue }
+        let color = parse_color(words[0]) ?? continue
+        if color.a == 0.0 { continue }
+        shadows.push(w2f.format.Shadow {
+            x: px(words[1]), y: px(words[2]), blur: px(words[3]), spread: px(words[4])
+            inset: words[words.len() - 1] == "inset", color
+        })
+    }
+    shadows
+}
+
+/// The fills of a box, from the lowest to the highest. `image` is the picture of `url(...)`.
+pub fn box_fills(css: w2f.format.Css, image: str, name: str, mut warnings: Vec<str>) -> Vec<w2f.format.Fill> {
+    let fills: Vec<w2f.format.Fill> = []
+    if parse_color(css.background_color) is .Some(color) && color.a > 0.0 { fills.push(solid(color)) }
+    let pictures = split_outside(css.background_image, ',')
+    // CSS lists the highest picture first.
+    for i in 0..pictures.len() {
+        let picture = pictures[pictures.len() - 1 - i]
+        if picture == "none" { continue }
+        if picture.starts_with("url(") {
+            if !image.is_empty() { fills.push(w2f.format.Fill { image: image.clone() }) }
+            continue
+        }
+        if parse_gradient(picture) is .Some(fill) {
+            fills.push(fill)
+        } else {
+            let kind = split_outside(picture.replace("(", " ("), ' ')
+            warnings.push("$name: left out ${kind[0]}")
+        }
+    }
+    fills
+}
+
+/// A fill with one colour.
+pub fn solid(color: w2f.format.Color) -> w2f.format.Fill {
+    w2f.format.Fill { stops: [w2f.format.Stop { at: 0.0, color }] }
+}
+
+/// The border of a box, or an empty list. Figma has one colour for all sides, so the first
+/// visible side decides it.
+pub fn box_stroke(css: w2f.format.Css) -> Vec<w2f.format.Stroke> {
+    if css.border_width.len() < 4 || css.border_style.len() < 4 || css.border_color.len() < 4 { return [] }
+    let widths: Vec<f64> = []
+    let color: Option<w2f.format.Color> = .None
+    for i in 0..4 {
+        let side = parse_color(css.border_color[i]) ?? w2f.format.Color { a: 0.0 }
+        let shown = css.border_style[i] != "none" && css.border_style[i] != "hidden" && side.a > 0.0
+        let width = if shown { px(css.border_width[i]) } else { 0.0 }
+        widths.push(width)
+        if width > 0.0 && color.is_none() { color = .Some(side) }
+    }
+    if color is .Some(c) { [w2f.format.Stroke { color: c, widths }] } else { [] }
+}
+
+/// The four corners in pixels. `50%` counts from the shorter side.
+pub fn box_radius(css: w2f.format.Css, rect: w2f.format.Rect) -> Vec<f64> {
+    let short = std.num.min(rect.w, rect.h)
+    let corners: Vec<f64> = []
+    for corner in css.radius {
+        let first = split_outside(corner, ' ')
+        let value = if first.is_empty() { "0" } else { first[0].clone() }
+        corners.push(if value.ends_with("%") { short * px(value) / 100.0 } else { px(value) })
+    }
+    if corners.len() < 4 { return [] }
+    let largest = std.num.max(std.num.max(corners[0], corners[1]), std.num.max(corners[2], corners[3]))
+    if largest <= 0.0 { return [] }
+    // CSS makes all corners smaller together if two of them do not fit on one side.
+    let scale: f64 = 1.0
+    let sides: Vec<(f64, f64)> = [
+        (rect.w, corners[0] + corners[1]), (rect.h, corners[1] + corners[2])
+        (rect.w, corners[2] + corners[3]), (rect.h, corners[3] + corners[0])
+    ]
+    for side in sides { if side.1 > side.0 { scale = std.num.min(scale, side.0 / side.1) } }
+    corners.map { c => c * scale }
+}

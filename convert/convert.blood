@@ -1,0 +1,178 @@
+/// Turns a measured page into Figma layers (`namespace w2f.convert`).
+///
+/// This is a pure function: the same page always gives the same layers. It has no `needs`, so the
+/// compiler guarantees that it reads no files and uses no network.
+namespace w2f.convert
+
+@derive(Copy, Eq, Show)
+pub enum ConvertError {
+    /// Nothing on the page can be seen.
+    EmptyPage
+}
+
+/// Converts a page. The result has one frame that holds all other layers.
+pub fn convert(page: w2f.format.Capture) -> w2f.format.Layers fails { ConvertError } {
+    let warnings = page.warnings.clone()
+    let root = frame_node(page_element(page.root), mut warnings)
+    if root.children.is_empty() { fail .EmptyPage }
+    if root.fills.is_empty() { root.fills = [solid(w2f.format.Color { r: 1.0, g: 1.0, b: 1.0 })] }
+    root.name = if page.title.is_empty() { "Page" } else { page.title.clone() }
+    root.clip = true
+    root.size_y = own_size(Kid { node: root.clone() }).size_y
+    w2f.format.Layers { version: w2f.format.VERSION, root, images: page.images.clone(), warnings: without_repeats(warnings) }
+}
+
+/// `<html>` and a `<body>` without a style of its own become one frame.
+priv fn page_element(html: w2f.format.Element) -> w2f.format.Element {
+    if html.children.len() != 1 || !is_bare(html.children[0]) { return html.clone() }
+    let body = html.children[0].clone()
+    let css = w2f.format.Css { background_color: html.css.background_color.clone(), background_image: html.css.background_image.clone(), ..body.css.clone() }
+    w2f.format.Element { rect: html.rect, css, ..body }
+}
+
+/// Converts one element. `.None` means that there is nothing to see.
+///
+/// The position of the result is still measured from the page. `frame_node` changes it to the
+/// position in the parent.
+pub fn node_of(e: w2f.format.Element, mut warnings: Vec<str>) -> Option<w2f.format.Node> {
+    if opacity(e) <= 0.01 { warnings.push("${layer_name(e)}: is invisible (opacity 0)") }
+    for effect in e.css.unsupported { warnings.push("${layer_name(e)}: left out $effect") }
+    if e.tag == "#text" { return .Some(at_page(text_node(e), e.rect)) }
+    if !e.svg.is_empty() {
+        return .Some(at_page(w2f.format.Node { kind: "vector", name: layer_name(e), svg: e.svg.clone(), opacity: opacity(e) }, e.rect))
+    }
+    if is_bare(e) {
+        if e.children.is_empty() { return .None }
+        if e.children.len() == 1 && !holds_aligned_text(e) { return node_of(e.children[0], mut warnings) }
+    }
+    if e.control == "checkbox" || e.control == "radio" { return .Some(at_page(check_node(e), e.rect)) }
+    if e.control == "select" { warnings.push("${layer_name(e)}: the arrow of the select box is left out") }
+    let node = frame_node(e, mut warnings)
+    if e.tag == "img" {
+        if e.image.is_empty() {
+            node.fills = [solid(w2f.format.Color { r: 0.85, g: 0.85, b: 0.85 })]
+        } else {
+            node.kind = "image"
+            node.fills.push(w2f.format.Fill { image: e.image.clone() })
+        }
+    }
+    .Some(at_page(node, e.rect))
+}
+
+/// The layer name: the name from the page if there is one, or the tag.
+pub fn layer_name(e: w2f.format.Element) -> str {
+    if e.name.is_empty() { e.tag.clone() } else { e.name.clone() }
+}
+
+/// `true` if the element shows nothing itself and only holds other elements.
+pub fn is_bare(e: w2f.format.Element) -> bool {
+    let quiet: Vec<str> = []
+    if e.tag == "img" || !e.control.is_empty() || !e.image.is_empty() || opacity(e) < 1.0 { return false }
+    for side in e.css.padding { if px(side) > 0.0 { return false } }
+    box_fills(e.css, "", "", mut quiet).is_empty() && quiet.is_empty()
+        && box_stroke(e.css).is_empty() && parse_shadows(e.css.box_shadow).is_empty()
+}
+
+/// `true` for a line of centred or right-aligned text. Such a wrapper is needed: without it, the
+/// text would not stay in the middle when it changes.
+priv fn holds_aligned_text(e: w2f.format.Element) -> bool {
+    let child = e.children[0]
+    child.tag == "#text" && !is_wrapped(child) && child.rect.w < e.rect.w - 1.0
+        && (child.css.text_align == "center" || child.css.text_align == "right" || child.css.text_align == "end")
+}
+
+/// The element that `node_of` really converts: it goes through wrappers that are removed.
+priv fn inner_element(e: w2f.format.Element) -> w2f.format.Element {
+    if e.tag != "#text" && e.svg.is_empty() && is_bare(e) && e.children.len() == 1 && !holds_aligned_text(e) { inner_element(e.children[0]) } else { e.clone() }
+}
+
+priv fn is_out_of_flow(e: w2f.format.Element) -> bool {
+    let core = inner_element(e)
+    for position in [e.css.position.clone(), core.css.position.clone()] { if position == "absolute" || position == "fixed" { return true } }
+    false
+}
+
+/// How far in front an element is. CSS paints in this order: negative `z-index`, normal elements,
+/// positioned elements, and then the ones with a positive `z-index`.
+priv fn depth(e: w2f.format.Element) -> i64 {
+    let z = own_depth(e)
+    if z != 0 { z } else { own_depth(inner_element(e)) }
+}
+
+priv fn own_depth(e: w2f.format.Element) -> i64 {
+    let z = std.num.parse_i64(e.css.z_index) catch { _ => 0 }
+    if z < 0 { return z }
+    if z > 0 { return z.saturating_add(1) }
+    if e.css.position.is_empty() || e.css.position == "static" { 0 } else { 1 }
+}
+
+/// Converts a box and everything in it.
+priv fn frame_node(e: w2f.format.Element, mut warnings: Vec<str>) -> w2f.format.Node {
+    let kids: Vec<Kid> = []
+    for child in e.children {
+        if node_of(child, mut warnings) is .Some(made) {
+            made.x -= e.rect.x
+            made.y -= e.rect.y
+            made.absolute = is_out_of_flow(child)
+            kids.push(Kid { node: made, depth: depth(child), grow: px(child.css.flex_grow) > 0.0, width_set: child.width_set, height_set: child.height_set })
+        }
+    }
+    let node = w2f.format.Node {
+        kind: "frame"
+        name: layer_name(e)
+        w: e.rect.w
+        h: e.rect.h
+        fills: box_fills(e.css, e.image, layer_name(e), mut warnings)
+        stroke: box_stroke(e.css)
+        radius: box_radius(e.css, e.rect)
+        shadows: parse_shadows(e.css.box_shadow)
+        clip: !e.css.overflow.is_empty() && !e.css.overflow.starts_with("visible")
+        opacity: opacity(e)
+        image_fit: match e.css.object_fit {
+            "contain" | "scale-down" => "fit"
+            "cover" | "none" => "fill"
+            _ => if e.tag == "img" { "stretch" } else { "fill" }
+        }
+    }
+    arrange(e, mut node, move kids, mut warnings)
+    node
+}
+
+priv fn at_page(move node: w2f.format.Node, rect: w2f.format.Rect) -> w2f.format.Node {
+    w2f.format.Node { x: rect.x, y: rect.y, w: rect.w, h: rect.h, ..node }
+}
+
+priv fn opacity(e: w2f.format.Element) -> f64 {
+    if e.css.opacity.is_empty() { 1.0 } else { px(e.css.opacity) }
+}
+
+/// The browser draws checkboxes itself, so this draws one that looks the same.
+priv fn check_node(e: w2f.format.Element) -> w2f.format.Node {
+    let round = e.control == "radio"
+    let blue = w2f.format.Color { r: 0.0, g: 0.46, b: 1.0 }
+    let grey = w2f.format.Color { r: 0.46, g: 0.46, b: 0.46 }
+    let white = w2f.format.Color { r: 1.0, g: 1.0, b: 1.0 }
+    let corner = if round { std.num.min(e.rect.w, e.rect.h) / 2.0 } else { 2.5 }
+    let children: Vec<w2f.format.Node> = []
+    if e.checked {
+        let mark = if round { "<circle cx=\"8\" cy=\"8\" r=\"4\" fill=\"#fff\"/>" }
+            else { "<path d=\"M3.5 8.5l3 3 6-7\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\"/>" }
+        children.push(w2f.format.Node {
+            kind: "vector", name: "mark", w: e.rect.w, h: e.rect.h
+            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${e.rect.w}\" height=\"${e.rect.h}\" viewBox=\"0 0 16 16\">$mark</svg>"
+        })
+    }
+    w2f.format.Node {
+        kind: "frame", name: layer_name(e)
+        fills: [solid(if e.checked { blue } else { white })]
+        stroke: [w2f.format.Stroke { color: if e.checked { blue } else { grey }, widths: [1.0, 1.0, 1.0, 1.0] }]
+        radius: [corner, corner, corner, corner]
+        children
+    }
+}
+
+priv fn without_repeats(warnings: Vec<str>) -> Vec<str> {
+    let unique: Vec<str> = []
+    for w in warnings { if !unique.contains(w) { unique.push(w.clone()) } }
+    unique
+}

@@ -1,0 +1,220 @@
+namespace w2f.convert
+
+priv fn at(x: f64, y: f64, w: f64, h: f64) -> w2f.format.Rect { w2f.format.Rect { x, y, w, h } }
+
+/// A white box that is a child of a flex container.
+priv fn item(name: str, rect: w2f.format.Rect) -> w2f.format.Element {
+    w2f.format.Element { tag: "div", name: name.clone(), rect, css: w2f.format.Css { background_color: "rgb(255, 255, 255)" } }
+}
+
+priv fn flex(rect: w2f.format.Rect, css: w2f.format.Css, children: Vec<w2f.format.Element>) -> w2f.format.Element {
+    let full = w2f.format.Css { display: if css.display.is_empty() { "flex" } else { css.display.clone() }, background_color: "rgb(200, 200, 200)", ..css.clone() }
+    w2f.format.Element { tag: "section", name: "box", rect, css: full, children: children.clone() }
+}
+
+/// Converts a page that has only this element, and returns its layer and the warnings.
+priv fn only(e: w2f.format.Element) -> (w2f.format.Node, Vec<str>) fails { ConvertError } {
+    let page = w2f.format.Capture { version: 1, title: "", root: w2f.format.Element { tag: "html", rect: at(0.0, 0.0, 1440.0, 900.0), children: [e.clone()] } }
+    let layers = convert(page)?
+    (layers.root.children[0].clone(), layers.warnings.clone())
+}
+
+priv fn row(gap: str) -> w2f.format.Css {
+    w2f.format.Css { flex_direction: "row", column_gap: gap.clone(), padding: ["24px", "24px", "24px", "24px"] }
+}
+
+test "place puts a row at its padding and gap" {
+    let l = w2f.format.Layout { direction: "row", gap: 16.0, padding: [24.0, 24.0, 24.0, 24.0] }
+    let placed = place(l, at(0.0, 0.0, 300.0, 98.0), [at(0.0, 0.0, 82.0, 50.0), at(0.0, 0.0, 35.0, 18.0)])
+    assert placed == [at(24.0, 24.0, 82.0, 50.0), at(122.0, 24.0, 35.0, 18.0)]
+}
+
+test "place knows center, end and between" {
+    let sizes: Vec<w2f.format.Rect> = [at(0.0, 0.0, 20.0, 10.0), at(0.0, 0.0, 20.0, 30.0)]
+    let parent = at(0.0, 0.0, 100.0, 50.0)
+    let l = w2f.format.Layout { direction: "row", gap: 10.0, justify: "center", align: "center" }
+    assert place(l, parent, sizes) == [at(25.0, 20.0, 20.0, 10.0), at(55.0, 10.0, 20.0, 30.0)]
+    let end = w2f.format.Layout { justify: "end", align: "end", ..l.clone() }
+    assert place(end, parent, sizes) == [at(50.0, 40.0, 20.0, 10.0), at(80.0, 20.0, 20.0, 30.0)]
+    let between = w2f.format.Layout { justify: "between", align: "start", ..l.clone() }
+    assert place(between, parent, sizes) == [at(0.0, 0.0, 20.0, 10.0), at(80.0, 0.0, 20.0, 30.0)]
+    let down = w2f.format.Layout { direction: "column", gap: 5.0, justify: "start", align: "end" }
+    assert place(down, parent, sizes) == [at(80.0, 0.0, 20.0, 10.0), at(80.0, 15.0, 20.0, 30.0)]
+}
+
+test "a flex row becomes auto layout" {
+    let (node, warnings) = only(flex(at(0.0, 0.0, 200.0, 98.0), row("16px"), [item("a", at(24.0, 24.0, 82.0, 50.0)), item("b", at(122.0, 24.0, 54.0, 50.0))]))?
+    assert node.layout == [w2f.format.Layout { direction: "row", gap: 16.0, padding: [24.0, 24.0, 24.0, 24.0] }]
+    assert warnings.is_empty()
+}
+
+test "a child that is out of place gets exact spacing, and stays where it was" {
+    let (node, _) = only(flex(at(0.0, 0.0, 300.0, 98.0), row("16px"), [item("a", at(24.0, 24.0, 82.0, 50.0)), item("b", at(124.0, 24.0, 54.0, 50.0)), item("c", at(194.0, 24.0, 54.0, 50.0))]))?
+    assert node.layout[0].gap == 16.0
+    assert node.children[1].name == "b spacing"
+    assert node.children[1].layout[0].padding == [0.0, 0.0, 0.0, 2.0]
+    assert node.children[1].children[0].name == "b"
+}
+
+test "children that overlap keep exact positions with a warning" {
+    let (node, warnings) = only(flex(at(0.0, 0.0, 300.0, 98.0), row("16px"), [item("a", at(24.0, 24.0, 82.0, 50.0)), item("b", at(60.0, 24.0, 54.0, 50.0))]))?
+    assert node.layout.is_empty()
+    assert node.children[1].x == 60.0
+    assert warnings == ["box: uses exact positions, because auto layout would move its content"]
+}
+
+test "margin-left auto splits the row in two groups" {
+    let (node, warnings) = only(flex(at(0.0, 0.0, 1000.0, 98.0), row("16px"), [item("a", at(24.0, 24.0, 82.0, 50.0)), item("b", at(122.0, 24.0, 54.0, 50.0)), item("c", at(900.0, 24.0, 76.0, 50.0))]))?
+    assert node.layout[0].justify == "between"
+    assert node.children.len() == 2
+    assert node.children[0].children.len() == 2
+    assert node.children[0].layout[0].gap == 16.0
+    // Positions are from the group, not from the row around it.
+    assert node.children[0].x == 24.0
+    assert node.children[0].children[0].x == 0.0
+    assert node.children[0].children[0].y == 0.0
+    assert node.children[0].children[1].x == 98.0
+    assert node.children[1].name == "c"
+    assert warnings.is_empty()
+}
+
+test "flex lines that wrap, and grids, keep exact positions" {
+    let css = w2f.format.Css { flex_wrap: "wrap", ..row("16px") }
+    let children: Vec<w2f.format.Element> = [item("a", at(24.0, 24.0, 82.0, 50.0)), item("b", at(24.0, 90.0, 82.0, 50.0)), item("c", at(122.0, 24.0, 54.0, 50.0))]
+    assert only(flex(at(0.0, 0.0, 200.0, 164.0), css, children))?.0.layout.is_empty()
+    let grid = flex(at(0.0, 0.0, 200.0, 164.0), css, children)
+    grid.css.display = "grid"
+    let (node, warnings) = only(grid)?
+    assert node.layout.is_empty()
+    assert warnings == ["box: CSS grid uses exact positions"]
+}
+
+test "an absolute child does not disturb the others" {
+    let badge = item("badge", at(180.0, -8.0, 30.0, 16.0))
+    badge.css.position = "absolute"
+    let (node, _) = only(flex(at(0.0, 0.0, 200.0, 98.0), row("16px"), [item("a", at(24.0, 24.0, 82.0, 50.0)), badge, item("b", at(122.0, 24.0, 54.0, 50.0))]))?
+    assert node.layout.len() == 1
+    // It is the last child, because CSS paints positioned elements in front.
+    assert node.children[2].absolute
+    assert node.children[2].x == 180.0
+}
+
+test "a reversed row gives its children in the order that you see" {
+    let css = w2f.format.Css { flex_direction: "row-reverse", ..row("16px") }
+    let (node, _) = only(flex(at(0.0, 0.0, 200.0, 98.0), css, [item("first", at(122.0, 24.0, 54.0, 50.0)), item("second", at(24.0, 24.0, 82.0, 50.0))]))?
+    assert node.layout.len() == 1
+    assert node.children[0].name == "second"
+}
+
+test "sizes become hug, fill or fixed" {
+    let word = w2f.format.Element { tag: "#text", rect: at(48.0, 36.0, 40.0, 20.0), text: [w2f.format.TextRun { text: "Buy" }], line_count: 1 }
+    let button = flex(at(24.0, 24.0, 88.0, 44.0), w2f.format.Css { flex_direction: "row", padding: ["12px", "24px", "12px", "24px"] }, [word])
+    let wide = item("wide", at(128.0, 24.0, 432.0, 44.0))
+    wide.css.flex_grow = "1"
+    let set = item("set", at(576.0, 24.0, 100.0, 44.0))
+    set.width_set = true
+    let (node, _) = only(flex(at(0.0, 0.0, 700.0, 92.0), row("16px"), [button, wide, set]))?
+    assert node.children[0].size_x == "hug"
+    assert node.children[0].size_y == "hug"
+    assert node.children[1].size_x == "fill"
+    assert node.children[2].size_x == "fixed"
+}
+
+test "blocks with equal gaps become a column" {
+    let (node, _) = only(w2f.format.Element { ..flex(at(0.0, 0.0, 200.0, 140.0), w2f.format.Css { display: "block" }, [item("a", at(20.0, 20.0, 160.0, 40.0)), item("b", at(20.0, 80.0, 160.0, 40.0))]) })?
+    assert node.layout[0].direction == "column"
+    assert node.layout[0].gap == 20.0
+    assert node.layout[0].padding == [20.0, 20.0, 20.0, 20.0]
+}
+
+priv fn words(rect: w2f.format.Rect, align: str) -> w2f.format.Element {
+    w2f.format.Element { tag: "#text", rect, css: w2f.format.Css { text_align: align.clone() }, text: [w2f.format.TextRun { text: "Words" }], line_count: 1 }
+}
+
+test "centred text stays centred when it changes" {
+    let line = w2f.format.Element { tag: "p", name: "foot", rect: at(20.0, 80.0, 360.0, 16.0), children: [words(at(150.0, 80.0, 100.0, 16.0), "center")] }
+    let css = w2f.format.Css { flex_direction: "column", row_gap: "20px", padding: ["20px", "20px", "20px", "20px"] }
+    let (node, _) = only(flex(at(0.0, 0.0, 400.0, 116.0), css, [item("a", at(20.0, 20.0, 360.0, 40.0)), line]))?
+    let foot = node.children[1].clone()
+    assert foot.name == "foot"
+    assert foot.size_x == "fill"
+    assert foot.layout[0].align == "center"
+}
+
+test "cards of equal height grow with their text" {
+    let card = flex(at(0.0, 0.0, 200.0, 60.0), w2f.format.Css { flex_direction: "column", padding: ["20px", "20px", "20px", "20px"], flex_grow: "1" }, [words(at(20.0, 20.0, 50.0, 20.0), "start")])
+    let short = flex(at(210.0, 0.0, 200.0, 60.0), w2f.format.Css { flex_direction: "column", padding: ["10px", "10px", "10px", "10px"], flex_grow: "1" }, [words(at(220.0, 10.0, 50.0, 20.0), "start")])
+    let (list, _) = only(flex(at(0.0, 0.0, 410.0, 60.0), w2f.format.Css { flex_direction: "row", column_gap: "10px" }, [card, short]))?
+    assert list.size_y == "hug"
+    assert list.children[0].size_y == "hug"
+    assert list.children[1].size_y == "fill"
+}
+
+test "a picture keeps its own height" {
+    let picture = w2f.format.Element { tag: "img", image: "image-1", rect: at(100.0, 0.0, 200.0, 98.0) }
+    let (node, _) = only(flex(at(0.0, 0.0, 300.0, 98.0), w2f.format.Css { flex_direction: "row", column_gap: "18px" }, [item("a", at(0.0, 0.0, 82.0, 50.0)), picture]))?
+    assert node.children[1].size_y == "fixed"
+    assert node.size_y == "hug"
+}
+
+test "padding comes from the CSS, and gaps are whole numbers if possible" {
+    let chip = w2f.format.Element { ..flex(at(0.0, 0.0, 84.0, 38.0), w2f.format.Css { display: "block", padding: ["9px", "17px", "9px", "17px"] }, [words(at(17.0, 8.5, 50.0, 20.0), "start")]) }
+    assert only(chip)?.0.layout[0].padding == [9.0, 17.0, 9.0, 17.0]
+    let stack = flex(at(0.0, 0.0, 100.0, 64.0), w2f.format.Css { display: "block" }, [item("a", at(0.0, 0.0, 100.0, 27.0)), item("b", at(0.0, 35.5, 100.0, 28.5))])
+    assert only(stack)?.0.layout[0].gap == 8.0
+}
+
+priv fn over(name: str, rect: w2f.format.Rect, z: str) -> w2f.format.Element {
+    let e = item(name, rect)
+    e.css.position = "absolute"
+    e.css.z_index = z.clone()
+    e
+}
+
+priv fn order_of(n: w2f.format.Node) -> str { std.text.join(n.children.map { c => c.name.clone() }, " ") }
+
+test "a fixed menu is above the sections that come after it" {
+    let menu = over("menu", at(0.0, 0.0, 1440.0, 60.0), "50")
+    menu.css.position = "fixed"
+    let sections: Vec<w2f.format.Element> = [menu, item("one", at(0.0, 0.0, 1440.0, 400.0)), item("two", at(0.0, 400.0, 1440.0, 400.0))]
+    let (node, _) = only(w2f.format.Element { ..flex(at(0.0, 0.0, 1440.0, 800.0), w2f.format.Css { display: "block" }, sections) })?
+    assert order_of(node) == "one two menu"
+    assert node.layout.len() == 1
+}
+
+test "a badge is above the picture, and a glow is below the content" {
+    let children: Vec<w2f.format.Element> = [over("badge", at(5.0, 5.0, 30.0, 16.0), "auto"), item("picture", at(0.0, 0.0, 200.0, 100.0)), over("glow", at(0.0, 0.0, 200.0, 100.0), "-1")]
+    assert order_of(only(flex(at(0.0, 0.0, 200.0, 100.0), w2f.format.Css { flex_direction: "row" }, children))?.0) == "glow picture badge"
+}
+
+test "content with its own depth stays above an overlay" {
+    let content = item("content", at(0.0, 0.0, 200.0, 100.0))
+    content.css.position = "relative"
+    content.css.z_index = "10"
+    let (node, _) = only(flex(at(0.0, 0.0, 200.0, 100.0), w2f.format.Css { flex_direction: "row" }, [over("shade", at(0.0, 0.0, 200.0, 100.0), "auto"), content]))?
+    assert order_of(node) == "shade content"
+    assert node.layout.len() == 1
+}
+
+test "an overlay between two contents that overlap it keeps exact positions" {
+    let front = item("front", at(0.0, 0.0, 100.0, 100.0))
+    front.css.position = "relative"
+    front.css.z_index = "10"
+    let (node, warnings) = only(flex(at(0.0, 0.0, 200.0, 100.0), w2f.format.Css { flex_direction: "row" }, [front, over("shade", at(0.0, 0.0, 200.0, 100.0), "auto"), item("back", at(100.0, 0.0, 100.0, 100.0))]))?
+    assert order_of(node) == "back shade front"
+    assert node.layout.is_empty()
+    assert warnings.len() == 1
+}
+
+test "a child with extra space has its position from the spacing frame" {
+    let l = w2f.format.Layout { direction: "column", padding: [0.0, 0.0, 0.0, 0.0] }
+    let kids: Vec<Kid> = [
+        Kid { node: w2f.format.Node { kind: "frame", name: "a", w: 100.0, h: 20.0 } }
+        Kid { node: w2f.format.Node { kind: "frame", name: "b", x: 10.0, y: 50.0, w: 50.0, h: 20.0 } }
+    ]
+    let .Some((_, slots)) = spaced(l, w2f.format.Rect { w: 100.0, h: 70.0 }, kids, [0, 1]) else { assert false }
+    let frame = slots[1].node.clone()
+    assert frame.name == "b spacing"
+    assert (frame.x, frame.y) == (0.0, 20.0)
+    assert (frame.children[0].x, frame.children[0].y) == (10.0, 30.0)
+}

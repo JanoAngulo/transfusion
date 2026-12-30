@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>Tricky</title>
+<base href="assets/">
+<link rel="stylesheet" href="site.css">
+<style>@media (prefers-color-scheme: dark) { #theme::after { content: "dark" } } @media (prefers-color-scheme: light) { #theme::after { content: "light" } }</style>
+<script defer src="data:text/javascript,window.library = 'library'"></script>
+<script defer src="main.js"></script>
+<script src="comment.js"></script>
+</head>
+<body>
+  <p id="theme"></p>
+  <p id="order">none</p>
+  <p id="state">none</p>
+  <svg width="40" height="40"><image href="dot.svg" width="40" height="40"/></svg>
+  <script>
+    document.cookie = "a=1; path=/"; document.cookie = "b=2";
+    history.pushState({}, "", "/shop");
+    document.getElementById("state").textContent = document.cookie;
+  </script>
+  <script>missingFunction();</script>
+</body>
+</html>

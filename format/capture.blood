@@ -1,0 +1,129 @@
+/// What the capture script measures in the browser (`namespace w2f.format`).
+///
+/// These types hold plain facts: positions, sizes and CSS values as the browser gives them.
+/// The converter decides what they mean. Lengths are in CSS pixels.
+namespace w2f.format
+
+/// The version of both formats. Raise it when a field changes its meaning.
+pub const VERSION: u64 = 1
+
+/// A position and a size, measured from the top left corner of the page.
+@derive(std.Json, Eq, Show, Copy)
+pub struct Rect {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+}
+
+/// The CSS values of a box, as text from `getComputedStyle`. An empty text means "not set".
+/// Lists of four follow the CSS order: top, right, bottom, left.
+@derive(std.Json, Eq, Show)
+pub struct Css {
+    pub display: str = ""
+    pub position: str = ""
+    pub flex_direction: str = ""
+    pub flex_wrap: str = ""
+    pub flex_grow: str = ""
+    pub justify_content: str = ""
+    pub align_items: str = ""
+    pub row_gap: str = ""
+    pub column_gap: str = ""
+    pub padding: Vec<str> = []
+    pub background_color: str = ""
+    pub background_image: str = ""
+    pub border_width: Vec<str> = []
+    pub border_color: Vec<str> = []
+    pub border_style: Vec<str> = []
+    /// Top left, top right, bottom right, bottom left.
+    pub radius: Vec<str> = []
+    pub box_shadow: str = ""
+    pub opacity: str = ""
+    pub overflow: str = ""
+    pub object_fit: str = ""
+    pub text_align: str = ""
+    pub z_index: str = ""
+    /// Effects that Figma layers do not get, as `property: value`. They become warnings.
+    pub unsupported: Vec<str> = []
+}
+
+/// The CSS values of one piece of text.
+@derive(std.Json, Eq, Show)
+pub struct TextCss {
+    pub family: str = ""
+    pub size: str = ""
+    pub weight: str = ""
+    pub style: str = ""
+    pub line_height: str = ""
+    pub letter_spacing: str = ""
+    pub color: str = ""
+    pub decoration: str = ""
+    /// The gradient that fills the letters (`background-clip: text`), or empty.
+    pub gradient: str = ""
+}
+
+/// A piece of text with one style. `Hello <b>world</b>` has two runs.
+@derive(std.Json, Eq, Show)
+pub struct TextRun {
+    pub text: str
+    pub css: TextCss = TextCss {}
+}
+
+/// One element of the page. Text is always in a child element with the tag `#text`.
+@derive(std.Json, Eq, Show)
+pub struct Element {
+    pub tag: str
+    pub name: str = ""
+    pub rect: Rect = Rect {}
+    pub css: Css = Css {}
+    /// `true` if CSS sets the size, `false` if the content decides it.
+    pub width_set: bool = false
+    pub height_set: bool = false
+    /// The `id` of an entry in `Capture.images`.
+    pub image: str = ""
+    pub svg: str = ""
+    /// `checkbox`, `radio`, `select`, or empty.
+    pub control: str = ""
+    pub checked: bool = false
+    pub text: Vec<TextRun> = []
+    pub line_count: u64 = 0
+    pub children: Vec<Element> = []
+}
+
+/// One picture. `base64` holds the bytes of a PNG or JPEG file.
+@derive(std.Json, Eq, Show)
+pub struct ImageData {
+    pub id: str
+    pub mime: str
+    pub base64: str
+}
+
+/// Everything that the capture script found on one page.
+@derive(std.Json, Eq, Show)
+pub struct Capture {
+    pub version: u64
+    pub title: str = ""
+    pub viewport_width: f64 = 0.0
+    pub page_height: f64 = 0.0
+    pub timed_out: bool = false
+    pub root: Element
+    pub images: Vec<ImageData> = []
+    pub warnings: Vec<str> = []
+}
+
+/// Why a text is not a usable capture.
+@derive(Eq, Show)
+pub enum FormatError {
+    UnknownVersion { found: u64 }
+    Broken
+}
+
+@derive(std.Json)
+priv struct VersionOnly { version: u64 }
+
+/// Reads a capture from JSON text. It checks the version before it reads the rest.
+pub fn parse_capture(text: str) -> Capture fails { FormatError } {
+    let head = std.json.decode<VersionOnly>(text) catch { std.json.Bad { .. } => fail .Broken }
+    if head.version != VERSION { fail .UnknownVersion { found: head.version } }
+    std.json.decode<Capture>(text) catch { std.json.Bad { .. } => fail .Broken }
+}

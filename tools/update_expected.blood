@@ -1,0 +1,17 @@
+/// Converts the saved captures again and overwrites the expected layers in `testdata/layers`.
+///
+/// Run it only after a wanted change of the converter, and read the difference before you commit:
+/// these files define what correct output is.
+namespace w2f.tools.update_expected
+
+pub fn main() fails { std.sys.IoError, std.Malformed, w2f.format.FormatError, w2f.convert.ConvertError } {
+    provide { std.sys.Host } {
+        for name in ["landing", "form", "cards", "modern"] {
+            let page = w2f.format.parse_capture(std.sys.Fs.read_text("testdata/captures/$name.json")?)?
+            let layers = w2f.convert.convert(page)?
+            // The pictures are copies of the ones in the capture, so they stay out of the file.
+            layers.images = []
+            std.sys.write_text("testdata/layers/$name.json", std.json.format_pretty(w2f.format.write_layers(layers)) catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } })?
+        }
+    }
+}

@@ -1,0 +1,18 @@
+namespace w2f.convert
+
+/// The saved page must give exactly the saved layers, and every flexbox must become auto layout.
+priv fn check_saved_page(name: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, w2f.format.FormatError, ConvertError, std.json.Bad } {
+    let page = w2f.format.parse_capture(std.sys.Fs.read_text("testdata/captures/$name.json")?)?
+    let layers = convert(page)?
+    for w in layers.warnings { assert !w.contains("auto layout would move") }
+    layers.images = []
+    assert layers == std.json.decode<w2f.format.Layers>(std.sys.Fs.read_text("testdata/layers/$name.json")?)?
+}
+
+test "the landing page gives the expected layers" { provide { std.sys.Host } { check_saved_page("landing")? } }
+
+test "the form gives the expected layers" { provide { std.sys.Host } { check_saved_page("form")? } }
+
+test "the modern page gives the expected layers" { provide { std.sys.Host } { check_saved_page("modern")? } }
+
+test "the card list gives the expected layers" { provide { std.sys.Host } { check_saved_page("cards")? } }

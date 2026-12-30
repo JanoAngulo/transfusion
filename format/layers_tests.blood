@@ -1,0 +1,12 @@
+namespace w2f.format
+
+test "a layer tree survives encode and decode" {
+    let label = Node { kind: "text", name: "label", x: 24.0, y: 16.0, w: 40.0, h: 18.0, size_x: "hug", size_y: "hug", text: [TextSpan { text: "Buy 👋" }] }
+    let button = Node {
+        kind: "frame", name: "button", w: 88.0, h: 50.0, size_x: "hug", size_y: "hug"
+        layout: [Layout { direction: "row", gap: 8.0, padding: [16.0, 24.0, 16.0, 24.0], justify: "center", align: "center" }]
+        children: [label]
+    }
+    let layers = Layers { version: 1, root: button, warnings: ["one"] }
+    assert std.json.decode<Layers>(write_layers(layers))? == layers
+}

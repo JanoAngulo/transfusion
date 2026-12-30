@@ -1,0 +1,170 @@
+// Uses the real plugin window like a person does: choose, import, update, stop.
+// Run it with `npm run test:flow`. With a folder after it, it saves a picture of every screen there.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { windowHtml } from "../build.mjs";
+
+const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const work = join(tmpdir(), "transfusion-flow"), profile = join(work, "edge"), site = join(work, "bakery-site"), pictures = process.argv[2];
+await mkdir(work, { recursive: true });
+await rm(site, { recursive: true, force: true });
+await cp(resolve("../testdata/pages/landing"), site, { recursive: true });
+await cp(resolve("../testdata/pages/form/index.html"), join(site, "account.html"));
+await cp(resolve("../testdata/pages/away/index.html"), join(site, "away.html"));
+await writeFile(join(work, "window.html"), (await readFile("dist/ui.html", "utf8")) + (await windowHtml("test/figma.ts")));
+await rm(join(profile, "DevToolsActivePort"), { force: true });
+if (pictures) await mkdir(pictures, { recursive: true });
+
+spawn(EDGE, ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--disable-extensions", "--window-size=600,760",
+  `--user-data-dir=${profile}`, pathToFileURL(join(work, "window.html")).href], { stdio: "ignore" });
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+let port;
+for (let i = 0; i < 150 && !port; i += 1) {
+  await wait(200);
+  port = await readFile(join(profile, "DevToolsActivePort"), "utf8").then((t) => t.split("\n")[0], () => undefined);
+}
+await wait(700);
+const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+const socket = new WebSocket(targets.find((t) => t.type === "page" && t.url.includes("window.html")).webSocketDebuggerUrl);
+await new Promise((done) => { socket.onopen = done; });
+let calls = 0;
+const open = new Map(), errors = [];
+socket.onmessage = ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.method === "Runtime.exceptionThrown" && message.params.exceptionDetails.url?.includes("window.html")) errors.push(message.params.exceptionDetails.exception?.description);
+  open.get(message.id)?.(message.result ?? message);
+};
+const call = (method, params = {}) => new Promise((done) => { open.set(++calls, done); socket.send(JSON.stringify({ id: calls, method, params })); });
+async function run(expression) {
+  const { result, exceptionDetails } = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  return result.value;
+}
+const click = (selector) => run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+const text = (id) => run(`document.getElementById("${id}").textContent`);
+const state = () => run("document.body.className");
+async function until(pattern, ms = 24000) {
+  for (let i = 0; i < ms / 50; i += 1) { if (pattern.test(await state())) return; await wait(50); }
+  throw new Error(`still "${await state()}", expected ${pattern}`);
+}
+async function choose(folder) {
+  const { root } = await call("DOM.getDocument");
+  const { nodeId } = await call("DOM.querySelector", { nodeId: root.nodeId, selector: "#folder-input" });
+  await call("DOM.setFileInputFiles", { nodeId, files: [folder] });
+  await until(/ready|error/);
+  await wait(200);
+}
+async function picture(name, ms = 900) {
+  if (!pictures) return;
+  await wait(ms);
+  const { data } = await call("Page.captureScreenshot", { clip: { x: 0, y: 0, width: 380, height: 560, scale: 1 } });
+  await writeFile(join(pictures, `${name}.png`), Buffer.from(data, "base64"));
+}
+const pick = (page) => click(`#pageList input[value="${page}"]`);
+const frames = () => run("figma.currentPage.children.map((f) => [f.name, f.x, f.y, f.width])");
+const rows = () => run(`[...document.querySelectorAll("#frames li")].map((li) => li.querySelector("b").firstChild.data + " " + li.querySelector("i").textContent + " " + li.querySelector("span").textContent)`);
+
+try {
+  await call("Runtime.enable");
+  await picture("start");
+  await choose(site);
+  assert.equal(await text("go"), "Import");
+  assert.equal(await text("pageSum"), "index.html");
+  await picture("ready");
+
+  // One page with one width works as before.
+  await click("#go"); await until(/done|error/);
+  assert.match(await text("facts"), /^47 layers\. Matches your page within 2 px\.$/);
+  await picture("done", 2500);
+  await click("#again"); await until(/working/); await until(/done|error/);
+  assert.match(await text("facts"), /^Updated\. 47 layers/);
+  assert.equal((await frames()).length, 1);
+
+  // Two pages with three widths.
+  await click("#other"); await until(/ready/);
+  await pick("account.html"); await click('[data-w="768"]'); await click('[data-w="390"]');
+  assert.equal(await text("go"), "Import 6 frames");
+  await wait(100);
+  assert.match(await text("old"), /^Updates 1, adds 5/);
+  await click("#pageBox summary"); await picture("pages"); await click("#pageBox summary");
+  await picture("six");
+  await click("#go"); await until(/working/); await picture("working", 250); await until(/list|error/);
+  assert.equal(await text("listTitle"), "6 of 6 frames from bakery-site");
+  assert.deepEqual((await rows()).map((r) => r.replace(/ Matches.*/, "")), ["index.html 1440 Updated.", "index.html 768 New.", "index.html 390 New.", "account.html 1440 New.", "account.html 768 New.", "account.html 390 New."]);
+  const table = await frames();
+  assert.deepEqual(table.map(([name]) => name), ["Panadería Luna, 1440", "Panadería Luna, 768", "Panadería Luna, 390", "Create your account, 1440", "Create your account, 768", "Create your account, 390"]);
+  assert.deepEqual(table.map(([, x]) => x), [0, 1540, 2408, 0, 1540, 2408]);
+  await picture("list");
+  await click("#frames li:nth-child(2) button");
+  await wait(100);
+  assert.equal((await run("selected")).length, 1);
+
+  // Everything is updated, and nothing is added.
+  await click("#again"); await until(/working/); await until(/list|error/);
+  assert.ok((await rows()).every((r) => r.includes("Updated.")));
+  assert.deepEqual(await frames(), table);
+
+  // The window says that it updates, and offers another way.
+  await click("#other"); await until(/ready/); await wait(150);
+  assert.equal(await text("go"), "Update 6 frames");
+  await picture("update");
+  await click("#old button");
+  assert.equal(await text("go"), "Import 6 frames");
+  await click("#old button");
+  await click("#go"); await until(/working/); await until(/list|error/);
+
+  // A frame with a change by hand is not replaced without a question.
+  await run('figma.currentPage.children[1].children[0].name = "Mine"');
+  await click("#again"); await wait(300);
+  assert.equal(await text("askTitle"), "Replace this frame?");
+  assert.equal(await text("askList"), "index.html, 768 px: you changed it in Figma");
+  await picture("question");
+  await click('#ask button[value=""]'); await wait(200);
+  assert.equal(await run("figma.currentPage.children[1].children[0].name"), "Mine");
+  await click("#again"); await wait(300); await click('#ask button[value="copies"]'); await until(/working/); await until(/list|error/);
+  assert.equal((await frames()).length, 7);
+  assert.equal(await run("figma.currentPage.children[1].children[0].name"), "Mine");
+
+  // A stop keeps what is finished.
+  await run("answerDelay = 400");
+  await click("#again"); await until(/working/); await wait(900); await click("#back"); await until(/list|ready/);
+  const stopped = await rows();
+  assert.match(stopped[0], /Updated\./);
+  assert.match(stopped.at(-1), /because you stopped/);
+  await picture("stopped");
+  await run("answerDelay = 20");
+
+  // A page that does not answer does not stop the others.
+  await click("#other"); await until(/ready/);
+  await click('[data-w="768"]'); await click('[data-w="1440"]');
+  await pick("away.html"); await pick("index.html");
+  await wait(100);
+  assert.equal(await text("go"), "Import 2 frames");
+  await click("#go"); await until(/working/); await until(/list|error/, 26000);
+  assert.deepEqual((await rows()).map((r) => r.split(". ")[0]), ["account.html 390 Updated", "away.html 390 Not imported"]);
+  await picture("one failed");
+
+  // The choice is explained when it makes no frames.
+  await click("#other"); await until(/ready/);
+  await click("#noPages");
+  assert.equal(await text("widthHint"), "Choose at least one page.");
+  await click("#go"); await wait(100);
+  assert.match(await state(), /ready/);
+  await run('{ const w = document.getElementById("width"); w.value = 50; w.oninput(); }');
+  assert.match(await text("widthHint"), /200 to 4000/);
+  await picture("wrong");
+  assert.equal(await run("ends"), 9);
+  assert.deepEqual(errors, []);
+  console.log("ok   the whole flow");
+} catch (error) {
+  await picture("problem", 0);
+  console.log(`FAIL ${error.message}\n${errors.join("\n")}`);
+  process.exitCode = 1;
+} finally {
+  await Promise.race([call("Browser.close"), wait(500)]);
+  process.exit();
+}

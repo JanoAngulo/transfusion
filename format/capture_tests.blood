@@ -1,0 +1,30 @@
+namespace w2f.format
+
+priv fn sample() -> Capture {
+    let word = Element { tag: "p", name: "greeting", rect: Rect { x: 8.0, y: 8.5, w: 100.0, h: 18.0 }, text: [TextRun { text: "Café 日本 👋" }], line_count: 1 }
+    Capture {
+        version: 1, title: "Test", viewport_width: 1440.0, page_height: 900.0, timed_out: false
+        root: Element { tag: "body", rect: Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }, children: [word] }
+    }
+}
+
+test "a capture survives encode and decode" {
+    let text = std.json.encode<Capture>(sample())
+    assert parse_capture(text)? == sample()
+}
+
+test "text in other languages and emoji does not change" {
+    let page = parse_capture(std.json.encode<Capture>(sample()))?
+    assert page.root.children[0].text[0].text == "Café 日本 👋"
+}
+
+test "an unknown version is refused" {
+    let page = Capture { version: 2, ..sample() }
+    let result: Result<Capture, FormatError> = try parse_capture(std.json.encode<Capture>(page))
+    assert result.err() == .Some(FormatError.UnknownVersion { found: 2 })
+}
+
+test "broken text is refused" {
+    let result: Result<Capture, FormatError> = try parse_capture("{\"version\":")
+    assert result.err() == .Some(FormatError.Broken)
+}

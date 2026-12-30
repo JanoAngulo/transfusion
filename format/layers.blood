@@ -1,0 +1,128 @@
+/// What the Figma plugin gets (`namespace w2f.format`).
+///
+/// Every value is ready for Figma, so the plugin only copies it. `plugin/src/types.ts` has the
+/// same names and must change together with this file.
+namespace w2f.format
+
+/// A colour. Each part goes from 0 to 1.
+@derive(std.Json, Eq, Show, Copy)
+pub struct Color {
+    pub r: f64 = 0.0
+    pub g: f64 = 0.0
+    pub b: f64 = 0.0
+    pub a: f64 = 1.0
+}
+
+/// One colour of a gradient. `at` goes from 0 (start) to 1 (end).
+@derive(std.Json, Eq, Show, Copy)
+pub struct Stop {
+    pub at: f64
+    pub color: Color
+}
+
+/// One fill: a picture (`image` is its `id`), a solid colour (one stop) or a linear gradient (more
+/// stops). `angle` is the CSS angle in degrees.
+@derive(std.Json, Eq, Show)
+pub struct Fill {
+    pub stops: Vec<Stop> = []
+    pub angle: f64 = 0.0
+    pub image: str = ""
+}
+
+/// A border. `widths` holds top, right, bottom, left.
+@derive(std.Json, Eq, Show)
+pub struct Stroke {
+    pub color: Color
+    pub widths: Vec<f64>
+}
+
+@derive(std.Json, Eq, Show, Copy)
+pub struct Shadow {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub blur: f64 = 0.0
+    pub spread: f64 = 0.0
+    pub inset: bool = false
+    pub color: Color = Color {}
+}
+
+/// How a frame arranges its children by itself. Figma calls this auto layout.
+@derive(std.Json, Eq, Show)
+pub struct Layout {
+    /// `row` or `column`.
+    pub direction: str
+    pub gap: f64 = 0.0
+    /// Top, right, bottom, left.
+    pub padding: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
+    /// `start`, `center`, `end` or `between`.
+    pub justify: str = "start"
+    /// `start`, `center`, `end` or `baseline`.
+    pub align: str = "start"
+}
+
+/// A piece of a text layer with one style.
+@derive(std.Json, Eq, Show)
+pub struct TextSpan {
+    pub text: str
+    pub family: str = "Inter"
+    pub size: f64 = 16.0
+    pub weight: u64 = 400
+    pub italic: bool = false
+    /// In pixels. 0 means the normal line height of the font.
+    pub line_height: f64 = 0.0
+    pub letter_spacing: f64 = 0.0
+    pub color: Color = Color {}
+    /// `none`, `underline` or `strikethrough`.
+    pub decoration: str = "none"
+    /// Empty, or one gradient that replaces `color`.
+    pub gradient: Vec<Fill> = []
+}
+
+/// One Figma layer. `x` and `y` are measured from the parent layer.
+@derive(std.Json, Eq, Show)
+pub struct Node {
+    /// `frame`, `text`, `image` or `vector`.
+    pub kind: str
+    pub name: str = ""
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+    /// From the lowest to the highest.
+    pub fills: Vec<Fill> = []
+    /// Empty, or one border.
+    pub stroke: Vec<Stroke> = []
+    /// Top left, top right, bottom right, bottom left.
+    pub radius: Vec<f64> = []
+    pub shadows: Vec<Shadow> = []
+    pub clip: bool = false
+    pub opacity: f64 = 1.0
+    /// Empty means exact positions. One entry means auto layout.
+    pub layout: Vec<Layout> = []
+    /// `hug`, `fill` or `fixed`.
+    pub size_x: str = "fixed"
+    pub size_y: str = "fixed"
+    /// `true` keeps the exact position inside an auto layout parent.
+    pub absolute: bool = false
+    pub text: Vec<TextSpan> = []
+    /// `left`, `center`, `right` or `justified`.
+    pub text_align: str = "left"
+    /// How a picture in `fills` uses the space: `fill`, `fit` or `stretch`.
+    pub image_fit: str = "fill"
+    pub svg: str = ""
+    pub children: Vec<Node> = []
+}
+
+/// A complete result of the converter.
+@derive(std.Json, Eq, Show)
+pub struct Layers {
+    pub version: u64
+    pub root: Node
+    pub images: Vec<ImageData> = []
+    pub warnings: Vec<str> = []
+}
+
+/// Writes the layers as JSON text for the plugin.
+pub fn write_layers(layers: Layers) -> str {
+    std.json.encode<Layers>(layers)
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Transfusion",
+  "id": "web-to-figma-local",
+  "api": "1.0.0",
+  "main": "dist/main.js",
+  "ui": "dist/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["*"],
+    "reasoning": "Imported pages can load their own styles, fonts and pictures from any website. The plugin itself sends nothing."
+  }
+}

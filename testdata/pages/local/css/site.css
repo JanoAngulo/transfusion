@@ -1,0 +1,2 @@
+@import "base.css";
+.photo { width: 300px; height: 100px; background: url("../img/My Photo.png") center / cover; }

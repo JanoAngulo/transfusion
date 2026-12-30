@@ -1,0 +1,18 @@
+/// The door between the plugin and the converter (`namespace w2f.wasm`).
+///
+/// The plugin runs Blood as WebAssembly. JavaScript and WebAssembly share only numbers and bytes,
+/// so the capture comes in as JSON text and the layers go out as JSON text.
+namespace w2f.wasm
+
+/// Converts a capture. Returns the length of the JSON in `out`, or a negative number:
+/// -1 the capture is damaged, -2 the page is empty, -3 `out` is too small.
+@export("w2f_convert")
+pub fn convert_export(input: [u8], mut out: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch { std.Malformed { .. } => return -1 }
+    let page = w2f.format.parse_capture(text) catch { _ => return -1 }
+    let layers = w2f.convert.convert(page) catch { _ => return -2 }
+    let json = std.bytes.of_str(w2f.format.write_layers(layers))
+    if json.len() > out.len() { return -3 }
+    for i in 0..json.len() { out[i] = json[i] }
+    json.len().to_i32()
+}

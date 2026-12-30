@@ -1,0 +1,28 @@
+// Plays Figma for the window: the real import code, with the stand-in for the canvas.
+import { fakeFigma } from "../src/fake.ts";
+import type { ToMain } from "../src/messages.ts";
+import { countExisting, Session } from "../src/session.ts";
+
+const api = fakeFigma(["Inter Regular", "Inter Bold", "Segoe UI Regular", "Segoe UI Bold", "Segoe UI Semibold"]);
+const sessions = new Map<number, Session>();
+const test = Object.assign(window, { figma: api, selected: [] as string[], ends: 0, answerDelay: 20 }) as any;
+let queue = Promise.resolve();
+const reply = (message: unknown) => window.postMessage({ pluginMessage: message }, "*");
+
+async function handle(message: ToMain) {
+  if (message.type === "look") reply({ type: "found", id: message.id, existing: countExisting(api, message.folder, message.jobs) });
+  if (message.type === "check") {
+    const session = new Session(api, message.folder, message.jobs);
+    sessions.set(message.id, session);
+    reply({ type: "checked", id: message.id, questions: session.check().questions, error: "" });
+  }
+  if (message.type === "begin") sessions.get(message.id)!.start(message.copies);
+  if (message.type === "build") {
+    await new Promise((done) => setTimeout(done, test.answerDelay));
+    const { frame, count, warnings, updated, isLate } = await sessions.get(message.id)!.build(message.job, message.layers);
+    reply({ type: "built", id: message.id, job: message.job, node: frame.id, name: frame.name, count, updated, isLate, error: "", warnings, shift: { pixels: 2, layer: "nav" } });
+  }
+  if (message.type === "end") { sessions.get(message.id)?.end(); test.ends += 1; }
+  if (message.type === "select") test.selected.push(message.node);
+}
+window.addEventListener("message", ({ data }) => { if (data.pluginMessage && !["built", "checked", "found"].includes(data.pluginMessage.type)) queue = queue.then(() => handle(data.pluginMessage)); });

@@ -1,0 +1,153 @@
+namespace w2f.convert
+
+/// A page with these elements in `<body>`.
+priv fn page(children: Vec<w2f.format.Element>) -> w2f.format.Capture {
+    let all = w2f.format.Rect { w: 1440.0, h: 900.0 }
+    let body = w2f.format.Element { tag: "body", rect: all, children: children.clone() }
+    w2f.format.Capture { version: 1, title: "Page", root: w2f.format.Element { tag: "html", name: "Page", rect: all, children: [body] } }
+}
+
+priv fn text(x: f64, y: f64, w: f64, runs: Vec<w2f.format.TextRun>, lines: u64) -> w2f.format.Element {
+    w2f.format.Element { tag: "#text", rect: w2f.format.Rect { x, y, w, h: 20.0 * lines.to_f64() }, text: runs.clone(), line_count: lines }
+}
+
+priv fn run(t: str, weight: str) -> w2f.format.TextRun {
+    w2f.format.TextRun { text: t.clone(), css: w2f.format.TextCss { family: "\"Segoe UI\", Arial", size: "16px", weight: weight.clone(), line_height: "20px", color: "rgb(255, 0, 0)" } }
+}
+
+priv fn filled(tag: str, rect: w2f.format.Rect, children: Vec<w2f.format.Element>) -> w2f.format.Element {
+    w2f.format.Element { tag: tag.clone(), rect, css: w2f.format.Css { background_color: "rgb(255, 255, 255)" }, children: children.clone() }
+}
+
+test "text with two styles is one layer with two spans" {
+    let layers = convert(page([text(10.0, 10.0, 90.0, [run("👋 ", "400"), run("Hi", "700")], 1)]))?
+    let layer = layers.root.children[0]
+    assert layer.kind == "text"
+    assert layer.text.len() == 2
+    assert layer.text[0].text == "👋 "
+    assert layer.text[1].weight == 700
+    assert layer.text[1].family == "Segoe UI"
+    assert layer.text[1].line_height == 20.0
+    assert layer.text[1].color.r == 1.0
+}
+
+test "one line hugs its text, and wrapped text keeps its width" {
+    let layers = convert(page([text(0.0, 0.0, 90.0, [run("One", "400")], 1), text(0.0, 100.0, 300.0, [run("Two lines", "400")], 2)]))?
+    assert layers.root.children[0].size_x == "hug"
+    assert layers.root.children[1].size_x == "fixed"
+    assert layers.root.children[1].size_y == "hug"
+}
+
+test "a wrapper without a style is removed and its child stays in place" {
+    let button = filled("button", w2f.format.Rect { x: 50.0, y: 60.0, w: 100.0, h: 40.0 }, [])
+    let wrapper = w2f.format.Element { tag: "div", rect: w2f.format.Rect { x: 40.0, y: 50.0, w: 100.0, h: 100.0 }, children: [button] }
+    let layers = convert(page([wrapper]))?
+    assert layers.root.children[0].name == "button"
+    assert layers.root.children[0].x == 50.0
+    assert layers.root.children[0].y == 60.0
+}
+
+test "a wrapper with padding is kept, and children are placed from their parent" {
+    let button = filled("button", w2f.format.Rect { x: 50.0, y: 60.0, w: 100.0, h: 40.0 }, [])
+    let wrapper = w2f.format.Element { tag: "div", name: "box", rect: w2f.format.Rect { x: 40.0, y: 50.0, w: 120.0, h: 60.0 }, css: w2f.format.Css { padding: ["10px", "10px", "10px", "10px"] }, children: [button] }
+    let kept = convert(page([wrapper]))?.root.children[0].clone()
+    assert kept.name == "box"
+    assert kept.children[0].x == 10.0
+}
+
+test "pictures and drawings keep their kind" {
+    let rect = w2f.format.Rect { w: 10.0, h: 10.0 }
+    let picture = w2f.format.Element { tag: "img", rect, image: "image-1", css: w2f.format.Css { object_fit: "contain" } }
+    let drawing = w2f.format.Element { tag: "svg", rect, svg: "<svg/>" }
+    let layers = convert(page([picture, drawing]))?
+    assert layers.root.children[0].kind == "image"
+    assert layers.root.children[0].image_fit == "fit"
+    assert layers.root.children[1].kind == "vector"
+}
+
+test "a picture that could not be read is a grey box" {
+    let layers = convert(page([w2f.format.Element { tag: "img", rect: w2f.format.Rect { w: 10.0, h: 10.0 } }]))?
+    assert layers.root.children[0].kind == "frame"
+    assert layers.root.children[0].fills.len() == 1
+}
+
+test "a field keeps its text as a text layer" {
+    let field = filled("input", w2f.format.Rect { x: 0.0, y: 0.0, w: 200.0, h: 44.0 }, [text(14.0, 12.0, 60.0, [run("Santos", "400")], 1)])
+    let layer = convert(page([field]))?.root.children[0].clone()
+    assert layer.kind == "frame"
+    assert layer.children[0].text[0].text == "Santos"
+}
+
+test "a checked checkbox shows its mark" {
+    let rect = w2f.format.Rect { w: 18.0, h: 18.0 }
+    let on = w2f.format.Element { tag: "input", rect, control: "checkbox", checked: true }
+    let off = w2f.format.Element { tag: "input", rect, control: "checkbox" }
+    let layers = convert(page([on, off]))?
+    assert layers.root.children[0].children.len() == 1
+    assert layers.root.children[1].children.is_empty()
+}
+
+test "things that Figma does not get are warnings" {
+    let select = w2f.format.Element { tag: "select", name: "size", rect: w2f.format.Rect { w: 90.0, h: 44.0 }, control: "select" }
+    let blurred = w2f.format.Element { tag: "div", name: "glass", rect: w2f.format.Rect { w: 90.0, h: 44.0 }, css: w2f.format.Css { background_color: "rgb(1, 1, 1)", unsupported: ["filter: blur(4px)"] } }
+    let warnings = convert(page([select, blurred]))?.warnings
+    assert warnings == ["size: the arrow of the select box is left out", "glass: left out filter: blur(4px)"]
+}
+
+test "borders and corners are kept" {
+    let css = w2f.format.Css {
+        border_width: ["0px", "0px", "2px", "0px"], border_style: ["none", "none", "solid", "none"], border_color: ["", "", "rgb(255, 0, 0)", ""]
+        radius: ["8px", "8px", "0px", "0px"]
+    }
+    let layer = convert(page([w2f.format.Element { tag: "div", rect: w2f.format.Rect { w: 100.0, h: 44.0 }, css }]))?.root.children[0].clone()
+    assert layer.stroke[0].widths == [0.0, 0.0, 2.0, 0.0]
+    assert layer.stroke[0].color.r == 1.0
+    assert layer.radius == [8.0, 8.0, 0.0, 0.0]
+}
+
+test "a layer without a name gets its tag" {
+    assert layer_name(w2f.format.Element { tag: "section" }) == "section"
+    assert layer_name(w2f.format.Element { tag: "section", name: "hero" }) == "hero"
+}
+
+test "a page with nothing to see is an error" {
+    let result: Result<w2f.format.Layers, ConvertError> = try convert(page([]))
+    assert result.err() == .Some(ConvertError.EmptyPage)
+}
+
+test "lines that the author made do not need a fixed width" {
+    let address = text(0.0, 0.0, 161.0, [run("12 Paseo del Congreso\nMalolos", "400")], 2)
+    assert convert(page([address]))?.root.children[0].size_x == "hug"
+    // Three lines from one line break: the browser wrapped the text too.
+    let wrapped = text(0.0, 0.0, 100.0, [run("12 Paseo del Congreso\nMalolos", "400")], 3)
+    assert convert(page([wrapped]))?.root.children[0].size_x == "fixed"
+}
+
+test "blank lines between paragraphs do not hide that a text wraps" {
+    let two = text(0.0, 0.0, 300.0, [run("A long first paragraph\n\nSecond", "400")], 3)
+    assert convert(page([two]))?.root.children[0].size_x == "fixed"
+}
+
+test "a picture stays below the gradient that covers it" {
+    let css = w2f.format.Css { background_image: "linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)), url(\"hero.jpg\")" }
+    let hero = w2f.format.Element { tag: "section", rect: w2f.format.Rect { w: 100.0, h: 50.0 }, image: "image-1", css }
+    let fills = convert(page([hero]))?.root.children[0].fills.clone()
+    assert fills.len() == 2
+    assert fills[0].image == "image-1"
+    assert fills[1].stops.len() == 2
+}
+
+test "gradient text keeps its gradient" {
+    let shine = run("fast", "700")
+    shine.css.color = "rgba(0, 0, 0, 0)"
+    shine.css.gradient = "linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255))"
+    let span = convert(page([text(0.0, 0.0, 50.0, [shine], 1)]))?.root.children[0].text[0].clone()
+    assert span.gradient.len() == 1
+    assert span.gradient[0].angle == 90.0
+}
+
+test "an invisible element is a warning" {
+    let ghost = filled("div", w2f.format.Rect { w: 100.0, h: 40.0 }, [])
+    ghost.css.opacity = "0"
+    assert convert(page([ghost]))?.warnings == ["div: is invisible (opacity 0)"]
+}

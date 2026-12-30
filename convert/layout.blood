@@ -1,0 +1,449 @@
+/// Finds out how a box arranges its children (`namespace w2f.convert`).
+///
+/// CSS and Figma do not work in the same way. So this file never trusts a translation: it makes a
+/// candidate layout, calculates where Figma would put the children, and compares that with the
+/// browser. Only a candidate that gives the same picture is used.
+namespace w2f.convert
+
+/// How far a child may move, in pixels.
+priv const TOLERANCE: f64 = 1.0
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) <= TOLERANCE }
+
+/// A child of the box, with what the CSS says about its size.
+pub struct Kid {
+    pub node: w2f.format.Node
+    /// A higher number is more in front.
+    pub depth: i64 = 0
+    pub grow: bool = false
+    pub width_set: bool = false
+    pub height_set: bool = false
+}
+
+priv fn rect_of(n: w2f.format.Node) -> w2f.format.Rect { w2f.format.Rect { x: n.x, y: n.y, w: n.w, h: n.h } }
+
+// A row and a column are the same problem with the axes exchanged. These four functions name the
+// axes: `main` is the direction of the layout, `cross` is the other one.
+priv fn main_at(r: w2f.format.Rect, row: bool) -> f64 { if row { r.x } else { r.y } }
+priv fn main_size(r: w2f.format.Rect, row: bool) -> f64 { if row { r.w } else { r.h } }
+priv fn cross_at(r: w2f.format.Rect, row: bool) -> f64 { if row { r.y } else { r.x } }
+priv fn cross_size(r: w2f.format.Rect, row: bool) -> f64 { if row { r.h } else { r.w } }
+
+/// The space inside the padding, as start and size.
+priv fn inner(l: w2f.format.Layout, parent: w2f.format.Rect, horizontal: bool) -> (f64, f64) {
+    if horizontal { (parent.x + l.padding[3], parent.w - l.padding[1] - l.padding[3]) }
+    else { (parent.y + l.padding[0], parent.h - l.padding[0] - l.padding[2]) }
+}
+
+/// Calculates where Figma puts children with these sizes.
+pub fn place(l: w2f.format.Layout, parent: w2f.format.Rect, children: Vec<w2f.format.Rect>) -> Vec<w2f.format.Rect> {
+    let row = l.direction == "row"
+    let (main_start, main_space) = inner(l, parent, row)
+    let (cross_start, cross_space) = inner(l, parent, !row)
+    let used: f64 = 0.0
+    for c in children { used += main_size(c, row) }
+    let count = children.len()
+    let gaps = if count > 1 { (count - 1).to_f64() } else { 0.0 }
+    let gap = if l.justify == "between" && count > 1 { (main_space - used) / gaps } else { l.gap }
+    let free = main_space - used - gap * gaps
+    let at = main_start + match l.justify { "center" => free / 2.0, "end" => free, _ => 0.0 }
+    let placed: Vec<w2f.format.Rect> = []
+    for c in children {
+        let rest = cross_space - cross_size(c, row)
+        let side = cross_start + match l.align { "center" => rest / 2.0, "end" => rest, _ => 0.0 }
+        placed.push(if row { w2f.format.Rect { x: at, y: side, w: c.w, h: c.h } } else { w2f.format.Rect { x: side, y: at, w: c.w, h: c.h } })
+        at += main_size(c, row) + gap
+    }
+    placed
+}
+
+/// `true` if every edge is close enough to the place that the browser gave it.
+pub fn fits(expected: Vec<w2f.format.Rect>, measured: Vec<w2f.format.Rect>) -> bool {
+    for i in 0..measured.len() {
+        let (a, b) = (expected[i], measured[i])
+        if !near(a.x, b.x) || !near(a.y, b.y) || !near(a.x + a.w, b.x + b.w) || !near(a.y + a.h, b.y + b.h) { return false }
+    }
+    true
+}
+
+/// The layout that the CSS asks for, if the element is a flex container.
+pub fn plan_layout(e: w2f.format.Element) -> Option<w2f.format.Layout> {
+    if e.css.display != "flex" && e.css.display != "inline-flex" { return .None }
+    let row = !e.css.flex_direction.starts_with("column")
+    .Some(w2f.format.Layout {
+        direction: if row { "row" } else { "column" }
+        gap: px(if row { e.css.column_gap } else { e.css.row_gap })
+        padding: css_padding(e.css)
+        justify: match e.css.justify_content {
+            "center" => "center"
+            "flex-end" | "end" | "right" => "end"
+            "space-between" => "between"
+            _ => "start"
+        }
+        align: match e.css.align_items {
+            "center" => "center"
+            "flex-end" | "end" => "end"
+            _ => "start"
+        }
+    })
+}
+
+/// The CSS padding and the border. In Figma a border does not take space, so the padding must.
+priv fn css_padding(css: w2f.format.Css) -> Vec<f64> {
+    let stroke = box_stroke(css)
+    let sides: Vec<f64> = []
+    for i in 0..4 {
+        let padding = if i < css.padding.len() { px(css.padding[i]) } else { 0.0 }
+        let border = if stroke.is_empty() { 0.0 } else { stroke[0].widths[i] }
+        sides.push(padding + border)
+    }
+    sides
+}
+
+/// A layout that comes only from the measured positions. It is for boxes without flexbox.
+priv fn measured_layout(css: w2f.format.Css, parent: w2f.format.Rect, children: Vec<w2f.format.Rect>, row: bool) -> Option<w2f.format.Layout> {
+    let last = children[children.len() - 1]
+    let gap = if children.len() > 1 { main_at(children[1], row) - main_at(children[0], row) - main_size(children[0], row) } else { 0.0 }
+    let main_before = main_at(children[0], row)
+    let main_after = main_size(parent, row) - main_at(last, row) - main_size(last, row)
+    let cross_before = cross_at(children[0], row)
+    let cross_after = cross_size(parent, row)
+    for c in children {
+        cross_before = std.num.min(cross_before, cross_at(c, row))
+        cross_after = std.num.min(cross_after, cross_size(parent, row) - cross_at(c, row) - cross_size(c, row))
+    }
+    // Empty space on the right belongs to the box and is not padding.
+    let right = std.num.max(css_padding(css)[1], if row { main_before } else { cross_before })
+    if row { main_after = std.num.min(main_after, right) } else { cross_after = std.num.min(cross_after, right) }
+    // Small negative numbers come from rounding in the browser.
+    for space in [gap, main_before, main_after, cross_before, cross_after] { if space < -TOLERANCE { return .None } }
+    let padding = if row { [cross_before, main_after, cross_after, main_before] } else { [main_before, cross_after, main_after, cross_before] }
+    .Some(w2f.format.Layout {
+        direction: if row { "row" } else { "column" }
+        gap: tidy(gap)
+        padding: padding.to_vec().map { p => tidy(p) }
+    })
+}
+
+/// The same layout with cleaner numbers: whole gaps, and the padding from the CSS. The browser
+/// places text on half pixels, so measured numbers are often 8.5 where the CSS says 9.
+priv fn clean_layouts(css: w2f.format.Css, l: w2f.format.Layout) -> Vec<w2f.format.Layout> {
+    let gap = std.f64.floor(l.gap)
+    [
+        w2f.format.Layout { gap, padding: css_padding(css), ..l.clone() }
+        w2f.format.Layout { gap, ..l.clone() }
+        w2f.format.Layout { padding: css_padding(css), ..l.clone() }
+        l.clone()
+    ]
+}
+
+/// Rounds to half a pixel and never goes below zero, so that Figma shows clean numbers.
+priv fn tidy(value: f64) -> f64 {
+    if value <= 0.0 { 0.0 } else { std.f64.floor(value * 2.0 + 0.5) / 2.0 }
+}
+
+/// Puts the children into `node`, with auto layout if one gives the same picture.
+pub fn arrange(e: w2f.format.Element, mut node: w2f.format.Node, move kids: Vec<Kid>, mut warnings: Vec<str>) {
+    let flex = plan_layout(e)
+    let order = flow_order(kids, flex)
+    if order.is_empty() {
+        node.children = in_paint_order(kids)
+        return
+    }
+    let parent = w2f.format.Rect { w: node.w, h: node.h }
+    let rects = order.map { i => rect_of(kids[i].node) }
+    let found = false
+    if find_layout(e, flex, parent, rects) is .Some(l) {
+        found = true
+        let slots: Vec<Slot> = []
+        for i in order { slots.push(Slot { node: sized(kids[i], l, parent, order.len()), members: [i] }) }
+        if with_absolute(kids, slots) is .Some(children) {
+            node.children = children
+            node.layout = [l]
+            return
+        }
+    } else if flex is .Some(l) {
+        for attempt in [split(l, parent, kids, order), spaced(l, parent, kids, order)] {
+            if attempt is .Some((outer, slots)) {
+                found = true
+                if with_absolute(kids, slots) is .Some(children) {
+                    node.children = children
+                    node.layout = [outer.clone()]
+                    return
+                }
+            }
+        }
+    }
+    if found {
+        warnings.push("${layer_name(e)}: uses exact positions, because layers overlap in an order that auto layout cannot show")
+    } else if flex.is_some() {
+        warnings.push("${layer_name(e)}: uses exact positions, because auto layout would move its content")
+    } else if e.css.display.ends_with("grid") {
+        warnings.push("${layer_name(e)}: CSS grid uses exact positions")
+    }
+    node.children = in_paint_order(kids)
+}
+
+/// One child of an auto layout, and the places in `kids` of the children that it holds.
+@derive(Eq)
+pub struct Slot {
+    pub node: w2f.format.Node
+    pub members: Vec<u64>
+}
+
+/// `true` if the browser paints child `a` in front of child `b`.
+priv fn in_front(kids: Vec<Kid>, a: u64, b: u64) -> bool {
+    kids[a].depth > kids[b].depth || (kids[a].depth == kids[b].depth && a > b)
+}
+
+/// The places of these children, from the back to the front.
+priv fn paint_order(kids: Vec<Kid>, only_absolute: bool) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..kids.len() { if kids[i].node.absolute || !only_absolute { order.push(i) } }
+    order.sort_by({ a, b => if a == b { Ordering.Equal } else if in_front(kids, a, b) { Ordering.Greater } else { Ordering.Less } })
+    order
+}
+
+/// All children with exact positions. In Figma, a later layer is in front of an earlier one.
+priv fn in_paint_order(kids: Vec<Kid>) -> Vec<w2f.format.Node> {
+    paint_order(kids, false).map { i => own_size(kids[i]) }
+}
+
+priv fn overlap(a: w2f.format.Rect, b: w2f.format.Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// Puts the absolute children between the others. Figma uses one order for the layout and for the
+/// depth, so this can be impossible: then it returns `.None`.
+priv fn with_absolute(kids: Vec<Kid>, slots: Vec<Slot>) -> Option<Vec<w2f.format.Node>> {
+    // For each absolute child, the number of slots that come before it. This starts with the one that
+    // is most in front, and puts each one as late as it can be, because later means more in front.
+    let places: Vec<(u64, u64)> = []
+    let most = slots.len()
+    let absolute = paint_order(kids, true)
+    for n in 0..absolute.len() {
+        let i = absolute[absolute.len() - 1 - n]
+        let after: u64 = 0
+        let before = most
+        for s in 0..slots.len() {
+            for m in slots[s].members {
+                if !overlap(rect_of(kids[i].node), rect_of(kids[m].node)) { continue }
+                if in_front(kids, i, m) { after = std.num.max(after, s + 1) } else { before = std.num.min(before, s) }
+            }
+        }
+        if after > before { return .None }
+        places.push((i, before))
+        most = before
+    }
+    let children: Vec<w2f.format.Node> = []
+    for s in 0..=slots.len() {
+        for n in 0..places.len() {
+            let p = places[places.len() - 1 - n]
+            if p.1 == s { children.push(own_size(kids[p.0])) }
+        }
+        if s < slots.len() { children.push(slots[s].node.clone()) }
+    }
+    .Some(children)
+}
+
+/// The places in `kids` of the children that take part in the layout, in visual order.
+priv fn flow_order(kids: Vec<Kid>, flex: Option<w2f.format.Layout>) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..kids.len() { if !kids[i].node.absolute { order.push(i) } }
+    if flex is .Some(l) {
+        let row = l.direction == "row"
+        order.sort_by({ a, b =>
+            let (x, y) = (main_at(rect_of(kids[a].node), row), main_at(rect_of(kids[b].node), row))
+            if x < y || (x == y && a < b) { Ordering.Less } else if x == y && a == b { Ordering.Equal } else { Ordering.Greater }
+        })
+    }
+    order
+}
+
+/// Tries the layouts from the best to the simplest, and returns the first that fits.
+priv fn find_layout(e: w2f.format.Element, flex: Option<w2f.format.Layout>, parent: w2f.format.Rect, rects: Vec<w2f.format.Rect>) -> Option<w2f.format.Layout> {
+    if flex is .Some(l) {
+        // `align-self` can differ from `align-items`, so the other values get a chance too.
+        for align in [l.align.clone(), "start", "center", "end"] {
+            let candidate = w2f.format.Layout { align: align.clone(), ..l.clone() }
+            if fits(place(candidate, parent, rects), rects) { return .Some(candidate) }
+        }
+        return .None
+    }
+    if e.css.display.ends_with("grid") { return .None }
+    // Text in the middle of a button must stay in the middle when it changes.
+    let centre = w2f.format.Layout {
+        direction: "column", padding: css_padding(e.css), justify: "center"
+        align: if e.children.len() != 1 { "start" } else {
+            match e.children[0].css.text_align {
+                "center" => "center"
+                "right" | "end" => "end"
+                _ => "start"
+            }
+        }
+    }
+    if rects.len() == 1 && (centre.align != "start" || e.tag == "input") && fits(place(centre, parent, rects), rects) { return .Some(centre) }
+    for row in [false, true] {
+        if measured_layout(e.css, parent, rects, row) is .Some(l) {
+            for candidate in clean_layouts(e.css, l) {
+                if fits(place(candidate, parent, rects), rects) && ends_well(candidate, parent, rects) { return .Some(candidate.clone()) }
+            }
+        }
+    }
+    .None
+}
+
+/// `true` if the padding after the last child is right too. `fits` checks only the children, but
+/// a box that hugs its content also needs the correct space at its end.
+priv fn ends_well(l: w2f.format.Layout, parent: w2f.format.Rect, rects: Vec<w2f.format.Rect>) -> bool {
+    if l.direction == "row" { return true }
+    let last = rects[rects.len() - 1]
+    near(parent.h - last.y - last.h, l.padding[2])
+}
+
+/// Handles `margin-left: auto`: one large gap divides the children in two groups, one at each end.
+priv fn split(l: w2f.format.Layout, parent: w2f.format.Rect, kids: Vec<Kid>, order: Vec<u64>) -> Option<(w2f.format.Layout, Vec<Slot>)> {
+    if order.len() < 2 { return .None }
+    let row = l.direction == "row"
+    let cut: u64 = 0
+    let largest = l.gap + TOLERANCE
+    for i in 1..order.len() {
+        let before = rect_of(kids[order[i - 1]].node)
+        let gap = main_at(rect_of(kids[order[i]].node), row) - main_at(before, row) - main_size(before, row)
+        if gap > largest {
+            largest = gap
+            cut = i
+        }
+    }
+    if cut == 0 { return .None }
+    let groups: Vec<Slot> = []
+    let parts: Vec<(u64, u64)> = [(0, cut), (cut, order.len())]
+    for part in parts {
+        let members: Vec<u64> = []
+        for i in part.0..part.1 { members.push(order[i]) }
+        groups.push(Slot { node: group(l, members.map { i => kids[i].clone() })?, members })
+    }
+    let outer = w2f.format.Layout { justify: "between", gap: 0.0, ..l.clone() }
+    let rects = groups.map { g => rect_of(g.node) }
+    if fits(place(outer, parent, rects), rects) { .Some((outer, groups)) } else { .None }
+}
+
+/// Puts some children in a frame of their own. One child does not need a frame.
+priv fn group(l: w2f.format.Layout, members: Vec<Kid>) -> Option<w2f.format.Node> {
+    if members.len() == 1 { return .Some(own_size(members[0])) }
+    let box = rect_of(members[0].node)
+    for m in members {
+        let r = rect_of(m.node)
+        let (right, bottom) = (std.num.max(box.x + box.w, r.x + r.w), std.num.max(box.y + box.h, r.y + r.h))
+        box.x = std.num.min(box.x, r.x)
+        box.y = std.num.min(box.y, r.y)
+        box.w = right - box.x
+        box.h = bottom - box.y
+    }
+    let layout = w2f.format.Layout { padding: [0.0, 0.0, 0.0, 0.0], justify: "start", ..l.clone() }
+    let rects = members.map { m => w2f.format.Rect { x: m.node.x - box.x, y: m.node.y - box.y, w: m.node.w, h: m.node.h } }
+    let local = w2f.format.Rect { w: box.w, h: box.h }
+    if !fits(place(layout, local, rects), rects) { return .None }
+    let children = members.map { m => sized(moved(m, box.x, box.y), layout, local, members.len()) }
+    .Some(own_size(Kid { node: w2f.format.Node { kind: "frame", name: "group", x: box.x, y: box.y, w: box.w, h: box.h, layout: [layout], children } }))
+}
+
+/// The child as seen from a new frame around it, whose corner is at `x` and `y`.
+priv fn moved(kid: Kid, x: f64, y: f64) -> Kid {
+    let k = kid.clone()
+    k.node.x -= x
+    k.node.y -= y
+    k
+}
+
+/// Handles margins: a child with extra space around it gets a frame with that space as padding.
+priv fn spaced(l: w2f.format.Layout, parent: w2f.format.Rect, kids: Vec<Kid>, order: Vec<u64>) -> Option<(w2f.format.Layout, Vec<Slot>)> {
+    let row = l.direction == "row"
+    let outer = w2f.format.Layout { justify: "start", align: "start", ..l.clone() }
+    let (at, _) = inner(outer, parent, row)
+    let (side, _) = inner(outer, parent, !row)
+    let children: Vec<Slot> = []
+    let wrapped: Vec<w2f.format.Rect> = []
+    for i in order {
+        let r = rect_of(kids[i].node)
+        let (extra, aside) = (main_at(r, row) - at, cross_at(r, row) - side)
+        if extra < -TOLERANCE || aside < -TOLERANCE { return .None }
+        if extra <= TOLERANCE && aside <= TOLERANCE {
+            children.push(Slot { node: sized(kids[i], outer, parent, order.len()), members: [i] })
+            wrapped.push(r)
+        } else {
+            let (left, top) = if row { (tidy(extra), tidy(aside)) } else { (tidy(aside), tidy(extra)) }
+            let frame = w2f.format.Node {
+                kind: "frame", name: "${kids[i].node.name} spacing", x: r.x - left, y: r.y - top, w: r.w + left, h: r.h + top
+                layout: [w2f.format.Layout { direction: l.direction.clone(), padding: [top, 0.0, 0.0, left] }]
+                children: [own_size(moved(kids[i], r.x - left, r.y - top))]
+            }
+            wrapped.push(rect_of(frame))
+            children.push(Slot { node: own_size(Kid { node: frame }), members: [i] })
+        }
+        at = main_at(r, row) + main_size(r, row) + l.gap
+    }
+    if fits(place(outer, parent, wrapped), wrapped) { .Some((outer, children)) } else { .None }
+}
+
+/// The size that a layer has when it only holds its content. `.None` means that the content does
+/// not decide the size, because it fills the space instead.
+pub fn natural(n: w2f.format.Node, horizontal: bool) -> Option<f64> {
+    if n.kind == "text" {
+        let size = if horizontal { n.size_x } else { n.size_y }
+        return if size == "hug" { .Some(if horizontal { n.w } else { n.h }) } else { .None }
+    }
+    if n.layout.is_empty() { return .None }
+    let l = n.layout[0]
+    let along = (l.direction == "row") == horizontal
+    if along && l.justify == "between" { return .None }
+    let total: f64 = 0.0
+    let count: u64 = 0
+    for c in n.children {
+        if c.absolute { continue }
+        if (if horizontal { c.size_x } else { c.size_y }) == "fill" {
+            if along { return .None }
+            // Next to other children, a child that fills only follows the largest one.
+            continue
+        }
+        let size = if horizontal { c.w } else { c.h }
+        total = if along { total + size } else { std.num.max(total, size) }
+        count += 1
+    }
+    if count == 0 { return .None }
+    if along && count > 1 { total += l.gap * (count - 1).to_f64() }
+    .Some(total + if horizontal { l.padding[1] + l.padding[3] } else { l.padding[0] + l.padding[2] })
+}
+
+/// `hug` if the content explains the size, or `fixed`.
+priv fn content_size(n: w2f.format.Node, horizontal: bool, set: bool) -> str {
+    if n.kind == "text" { return if horizontal { n.size_x.clone() } else { n.size_y.clone() } }
+    if set { return "fixed" }
+    if natural(n, horizontal) is .Some(size) && near(size, if horizontal { n.w } else { n.h }) { return "hug" }
+    "fixed"
+}
+
+/// The child with its own size, for a parent without auto layout.
+pub fn own_size(kid: Kid) -> w2f.format.Node {
+    let n = kid.node.clone()
+    n.size_x = content_size(kid.node, true, kid.width_set)
+    n.size_y = content_size(kid.node, false, kid.height_set)
+    n
+}
+
+/// The child with the size that it needs in the auto layout `l`.
+priv fn sized(kid: Kid, l: w2f.format.Layout, parent: w2f.format.Rect, count: u64) -> w2f.format.Node {
+    let n = own_size(kid)
+    let row = l.direction == "row"
+    let text = n.kind == "text"
+    let (_, width) = inner(l, parent, true)
+    let (_, height) = inner(l, parent, false)
+    if row {
+        if kid.grow && !(text && n.size_x == "hug") { n.size_x = "fill" }
+        if !text && n.kind != "image" && n.size_y == "fixed" && !kid.height_set && count > 1 && near(n.h, height) { n.size_y = "fill" }
+    } else {
+        if n.size_x == "fixed" && !kid.width_set && near(n.w, width) { n.size_x = "fill" }
+        if kid.grow && n.size_y == "fixed" { n.size_y = "fill" }
+    }
+    n
+}

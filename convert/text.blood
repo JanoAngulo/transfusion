@@ -1,0 +1,88 @@
+/// Turns measured text into Figma text layers (`namespace w2f.convert`).
+namespace w2f.convert
+
+/// One text layer. Each run of the page becomes one span with its own style.
+///
+/// A span carries its own text and not a position in the text. Blood counts bytes and Figma counts
+/// UTF-16 units, so positions would be wrong after an emoji.
+pub fn text_node(e: w2f.format.Element) -> w2f.format.Node {
+    let spans: Vec<w2f.format.TextSpan> = []
+    let whole = ""
+    for run in e.text {
+        spans.push(text_span(run))
+        whole.push(run.text)
+    }
+    w2f.format.Node {
+        kind: "text"
+        name: short_name(whole)
+        w: e.rect.w
+        h: e.rect.h
+        size_x: if is_wrapped(e) { "fixed" } else { "hug" }
+        size_y: "hug"
+        text: spans
+        text_align: text_align(e.css.text_align)
+    }
+}
+
+/// `true` if the browser had to break lines. Lines that the author made with `<br>` do not count:
+/// they stay the same at any width, so that text does not need a fixed width.
+pub fn is_wrapped(e: w2f.format.Element) -> bool {
+    let whole = ""
+    for run in e.text { whole.push(run.text) }
+    let lines: u64 = 0
+    // The browser measures no line for an empty line, so this does not count it either.
+    for line in whole.split("\n") { if !line.trim().is_empty() { lines += 1 } }
+    e.line_count > lines
+}
+
+priv fn text_span(run: w2f.format.TextRun) -> w2f.format.TextSpan {
+    let css = run.css
+    let decoration = if css.decoration.contains("underline") { "underline" }
+        else if css.decoration.contains("line-through") { "strikethrough" }
+        else { "none" }
+    w2f.format.TextSpan {
+        text: run.text.clone()
+        family: font_family(css.family)
+        size: if px(css.size) > 0.0 { px(css.size) } else { 16.0 }
+        weight: std.num.parse_u64(css.weight) catch { _ => 400 }
+        italic: css.style.starts_with("italic") || css.style.starts_with("oblique")
+        // `normal` has no number, so it gives 0: the plugin then uses the line height of the font.
+        line_height: px(css.line_height)
+        letter_spacing: px(css.letter_spacing)
+        color: parse_color(css.color) ?? w2f.format.Color {}
+        decoration
+        gradient: if parse_gradient(css.gradient) is .Some(fill) { [fill] } else { [] }
+    }
+}
+
+/// The first font of the CSS list. CSS names such as `sans-serif` become the font that Edge
+/// uses for them on Windows.
+pub fn font_family(css: str) -> str {
+    let fonts = split_outside(css, ',')
+    if fonts.is_empty() { return "Inter" }
+    let first = fonts[0].replace("\"", "").replace("'", "")
+    match first {
+        "sans-serif" => "Arial"
+        "serif" => "Times New Roman"
+        "monospace" | "ui-monospace" => "Consolas"
+        "system-ui" | "ui-sans-serif" | "-apple-system" | "BlinkMacSystemFont" => "Segoe UI"
+        _ => first
+    }
+}
+
+priv fn text_align(css: str) -> str {
+    match css {
+        "center" | "-webkit-center" => "center"
+        "right" | "end" => "right"
+        "justify" => "justified"
+        _ => "left"
+    }
+}
+
+/// The start of the text, so that the layer list in Figma is easy to read.
+priv fn short_name(text: str) -> str {
+    let line = text.replace("\n", " ")
+    if line.len() <= 40 { return line }
+    let end = line.floor_char_boundary(40)
+    "${line[0..end]}…"
+}

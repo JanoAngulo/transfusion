@@ -1,0 +1,43 @@
+namespace w2f.convert
+
+test "colours are read from CSS" {
+    assert parse_color("rgb(255, 0, 0)") == .Some(w2f.format.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 })
+    assert parse_color("rgba(0, 0, 0, 0.5)") == .Some(w2f.format.Color { a: 0.5 })
+    assert parse_color("rgba(0, 0, 0, 0)") == .Some(w2f.format.Color { a: 0.0 })
+    assert parse_color("transparent") == .Some(w2f.format.Color { a: 0.0 })
+    assert parse_color("lab(50 20 30)") == .None
+}
+
+test "a gradient gives its angle and stops" {
+    let fill = parse_gradient("linear-gradient(90deg, rgb(0, 0, 0) 0%, rgb(255, 255, 255) 100%)") ?? w2f.format.Fill { stops: [] }
+    assert fill.angle == 90.0
+    assert fill.stops.len() == 2
+    assert fill.stops[1] == w2f.format.Stop { at: 1.0, color: w2f.format.Color { r: 1.0, g: 1.0, b: 1.0 } }
+}
+
+test "a gradient without positions spreads its stops, and goes down by default" {
+    let fill = parse_gradient("linear-gradient(rgb(0, 0, 0), rgb(9, 9, 9), rgb(255, 255, 255))") ?? w2f.format.Fill { stops: [] }
+    assert fill.angle == 180.0
+    assert fill.stops[1].at == 0.5
+}
+
+test "shadows give offset, blur, spread and colour" {
+    let shadows = parse_shadows("rgba(0, 0, 0, 0.5) 0px 1px 3px 2px, rgb(255, 0, 0) 4px 5px 6px 0px inset")
+    assert shadows.len() == 2
+    assert shadows[0] == w2f.format.Shadow { x: 0.0, y: 1.0, blur: 3.0, spread: 2.0, color: w2f.format.Color { a: 0.5 } }
+    assert shadows[1].inset
+    assert parse_shadows("none").is_empty()
+}
+
+test "very large and very small numbers are read" {
+    assert px("3.35544e+07px") == 33554400.0
+    assert px("1e-05px") == 0.00001
+    assert px("16px") == 16.0
+}
+
+test "corners are never larger than the box" {
+    let css = w2f.format.Css { radius: ["3.35544e+07px", "3.35544e+07px", "3.35544e+07px", "3.35544e+07px"] }
+    assert box_radius(css, w2f.format.Rect { w: 100.0, h: 40.0 }) == [20.0, 20.0, 20.0, 20.0]
+    let one = w2f.format.Css { radius: ["40px", "0px", "0px", "0px"] }
+    assert box_radius(one, w2f.format.Rect { w: 100.0, h: 40.0 }) == [40.0, 0.0, 0.0, 0.0]
+}
