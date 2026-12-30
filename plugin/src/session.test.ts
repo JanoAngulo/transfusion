@@ -4,7 +4,7 @@ import { fakeFigma, node, span } from "./fake.ts";
 import { Session } from "./session.ts";
 
 const layers = (name: string, w: number, h: number, words = "Hi") =>
-  ({ version: 1, images: [], warnings: [], root: node({ name, w, h, children: [node({ kind: "text", name: "t", text: [span(words)] })] }) });
+  ({ version: 1, images: [], warnings: [], colors: [], root: node({ name, w, h, children: [node({ kind: "text", name: "t", text: [span(words)] })] }) });
 const job = (page: string, width: number, title = "") => ({ page, width, title });
 const check = (api: any, ...jobs: any[]) => new Session(api, "site", jobs).check();
 const boxes = (api: any) => api.currentPage.children.map((f: any) => [f.name, f.x, f.y, f.width, f.height]);
@@ -167,7 +167,7 @@ async function runLinked(api: any, jobs: [string, number][], to: Record<string, 
   session.start(copies);
   for (const [page, width] of jobs) {
     const root = node({ name: page, w: width, h: 100, children: (to[page] ?? []).map((link) => node({ name: `to ${link}`, link })) });
-    await session.build(job(page, width), { version: 1, images: [], warnings: [], root });
+    await session.build(job(page, width), { version: 1, images: [], warnings: [], colors: [], root });
   }
   return session.end();
 }
@@ -218,7 +218,7 @@ test("a link that the owner changes, adds or removes brings the question, and a 
 
 test("a change during the import still brings the question after the links are there", async () => {
   const api = fakeFigma(), session = new Session(api, "site", [job("a", 1440), job("b", 1440)]);
-  await session.build(job("a", 1440), { version: 1, images: [], warnings: [], root: node({ name: "a", children: [node({ link: "b" })] }) });
+  await session.build(job("a", 1440), { version: 1, images: [], warnings: [], colors: [], root: node({ name: "a", children: [node({ link: "b" })] }) });
   api.currentPage.children[0].children[0].name = "Mine";
   await session.build(job("b", 1440), layers("b", 1440, 100));
   await session.end();

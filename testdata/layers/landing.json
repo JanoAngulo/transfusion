@@ -2126,6 +2126,7 @@
     ]
   },
   "images": [],
+  "colors": [],
   "warnings": [
     "grid: CSS grid uses exact positions"
   ]

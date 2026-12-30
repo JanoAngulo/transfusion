@@ -2,6 +2,7 @@
 import { buildLayers, type Link } from "./build.ts";
 import { findFrames, fingerprint, importedFrames, isChanged, isFrom, readOrigin, setLink, writeOrigin, type Outer } from "./origin.ts";
 import { Board, pushDown, type Box } from "./places.ts";
+import { Styles, type Copies } from "./styles.ts";
 import type { Layers } from "./types.ts";
 
 // `title` is the <title> in the file of the page.
@@ -28,7 +29,8 @@ export class Session {
   // The frame to update for each job, with its look at the moment when the owner was asked.
   #targets = new Map<string, { frame: Outer; print: string; why: Question["why"] | null }>();
   #jobs: Job[];
-  #copies: "none" | "asked" | "all" = "none";
+  #copies: Copies = "none";
+  #styles: Styles | null = null;
   #touched: Outer[] = [];
   #selection: string;
   #links: { job: Job; frame: Outer; links: Link[] }[] = [];
@@ -65,6 +67,16 @@ export class Session {
     return this.#page.selection.map((node) => node.id).join();
   }
 
+  // Colours become variables, and text gets text styles. Must come before `check`.
+  async useStyles() {
+    this.#styles = await Styles.load(this.#api, this.#folder);
+  }
+
+  // The names of variables and text styles that the owner changed by hand.
+  changedStyles(): string[] {
+    return this.#styles?.changed() ?? [];
+  }
+
   check(): { existing: number; questions: Question[] } {
     const questions = this.#jobs.flatMap(({ page, width }) => {
       const why = this.#targets.get(keyOf({ page, width }))?.why;
@@ -74,7 +86,7 @@ export class Session {
   }
 
   // Old frames stay as they are and get a new one beside them: the "asked" ones, or "all".
-  start(copies: "none" | "asked" | "all") {
+  start(copies: Copies) {
     this.#copies = copies;
   }
 
@@ -92,7 +104,7 @@ export class Session {
       oldName = target.frame.name;
       isOwnName = readOrigin(target.frame)?.name !== oldName;
       return target.frame;
-    });
+    }, this.#styles, this.#copies);
     const { frame } = built, updated = frame === target?.frame, ending = `, ${job.width}`;
     if (isOwnName) frame.name = oldName;
     else if (this.#manyWidths || oldName.endsWith(ending)) frame.name += ending;
@@ -107,6 +119,7 @@ export class Session {
   }
 
   async end(): Promise<Left[]> {
+    this.#styles?.end();
     this.#arrange();
     return this.#connect();
   }

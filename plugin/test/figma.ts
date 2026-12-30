@@ -10,13 +10,14 @@ let queue = Promise.resolve();
 const reply = (message: unknown) => window.postMessage({ pluginMessage: message }, "*");
 
 async function handle(message: ToMain) {
-  if (message.type === "hello") reply({ type: "remembered", widths: usableWidths(JSON.parse(sessionStorage.getItem("widths") ?? "[]")) });
-  if (message.type === "remember") sessionStorage.setItem("widths", JSON.stringify(message.widths));
+  if (message.type === "hello") reply({ type: "remembered", widths: usableWidths(JSON.parse(sessionStorage.getItem("widths") ?? "[]")), styles: sessionStorage.getItem("styles") === "true" });
+  if (message.type === "remember") { sessionStorage.setItem("widths", JSON.stringify(message.widths)); sessionStorage.setItem("styles", String(message.styles)); }
   if (message.type === "look") reply({ type: "found", id: message.id, existing: countExisting(api, message.folder, message.jobs) });
   if (message.type === "check") {
     const session = new Session(api, message.folder, message.jobs);
     sessions.set(message.id, session);
-    reply({ type: "checked", id: message.id, questions: session.check().questions, error: "" });
+    if (message.styles) await session.useStyles();
+    reply({ type: "checked", id: message.id, questions: session.check().questions, styles: session.changedStyles(), error: "" });
   }
   if (message.type === "begin") sessions.get(message.id)!.start(message.copies);
   if (message.type === "build") {

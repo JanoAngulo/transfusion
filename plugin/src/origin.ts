@@ -69,7 +69,9 @@ export function fingerprint(frame: Outer): string {
   let hash = 5381;
   const add = (value: unknown) => {
     // Figma gives a symbol for "mixed", and numbers with small errors.
-    const text = typeof value === "symbol" ? "mixed" : JSON.stringify(value, (_, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v)) ?? "";
+    // A colour with a variable counts by its variable. The value belongs to the variable, see `styles.ts`.
+    const simple = (_: string, v: any) => (typeof v === "number" ? Math.round(v * 100) / 100 : v?.boundVariables?.color ? { ...v, color: undefined } : v);
+    const text = typeof value === "symbol" ? "mixed" : JSON.stringify(value, simple) ?? "";
     for (let i = 0; i < text.length; i += 1) hash = (Math.imul(hash, 33) ^ text.charCodeAt(i)) >>> 0;
     hash = Math.imul(hash, 33) >>> 0; // Keeps "1", "2" and "12", "" apart.
   };

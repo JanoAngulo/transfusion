@@ -1,18 +1,19 @@
 // Creates Figma layers from the layer format. It makes no decisions about the layout: Blood did that.
 import type { Outer } from "./origin.ts";
+import type { Copies, Look, Styles } from "./styles.ts";
 import type { Color, Fill, Layers, Layout, Node, Stroke, TextSpan } from "./types.ts";
 
 type Built = Outer | TextNode | RectangleNode;
 type Place = { x: number; y: number };
 type Measure = (made: SceneNode) => Rect | null;
-type Context = { api: PluginAPI; images: Map<string, string>; fonts: Fonts; warnings: string[]; count: number; placed: { made: Built; wanted: Place }[]; links: Link[] };
+type Context = { api: PluginAPI; images: Map<string, string>; fonts: Fonts; warnings: string[]; count: number; placed: { made: Built; wanted: Place }[]; links: Link[]; styles: Styles | null; looks: { text: TextNode; start: number; end: number; style: string }[] };
 // A layer that leads to another page of the folder.
 export type Link = { layer: SceneNode & ReactionMixin; page: string };
 
 // `into` gives an old frame that gets the new content and stays where it is. It is asked at the last
 // moment, when nothing can fail or change any more. `measure` tells where a layer is on the page. Only
-// the tests use another one.
-export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measure = (made) => made.absoluteBoundingBox, into: () => Outer | null = () => null) {
+// the tests use another one. `styles` is `null` if the owner does not want variables and text styles.
+export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measure = (made) => made.absoluteBoundingBox, into: () => Outer | null = () => null, styles: Styles | null = null, copies: Copies = "none") {
   const warnings: string[] = [];
   const fonts = await loadFonts(layers.root, api, warnings);
   const images = new Map<string, string>();
@@ -23,12 +24,14 @@ export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measu
       warnings.push(`Figma refused a picture: ${error instanceof Error ? error.message : error}`);
     }
   }
-  const context: Context = { api, images, fonts, warnings, count: 0, placed: [], links: [] };
+  const context: Context = { api, images, fonts, warnings, count: 0, placed: [], links: [], styles, looks: [] };
+  styles?.begin(layers.colors, copies, warnings);
   const fresh = api.createFrame();
   let frame: Outer = fresh;
   try {
     fillFrame(fresh, layers.root, context, { x: 0, y: 0 });
     setSizes(fresh, layers.root, false);
+    await setLooks(context);
     const old = into();
     if (old) {
       moveInto(old, fresh, layers.root, context);
@@ -40,6 +43,18 @@ export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measu
     throw error;
   }
   return { frame, count: context.count, warnings, links: context.links, shift: largestShift(frame, context, measure) };
+}
+
+// Figma sets text styles only with a pause. The layers have the same look already, so nothing moves.
+async function setLooks({ looks, warnings }: Context) {
+  for (const { text, start, end, style } of looks) {
+    try {
+      await text.setRangeTextStyleIdAsync(start, end, style);
+    } catch (error) {
+      warnings.push(`Figma refused a text style: ${error instanceof Error ? error.message : error}`);
+      return;
+    }
+  }
 }
 
 // Gives an old frame the look and the layers of the new one. The old frame itself stays, because
@@ -178,8 +193,8 @@ function fillBox(box: Outer | RectangleNode, node: Node, context: Context) {
   context.count += 1;
   box.name = node.name;
   box.opacity = node.opacity;
-  box.fills = node.fills.map((fill) => (fill.image ? picturePaint(fill.image, node, context) : paintOf(fill, node.w, node.h)));
-  if (node.stroke.length) setStroke(box, node.stroke[0]);
+  box.fills = node.fills.map((fill) => (fill.image ? picturePaint(fill.image, node, context) : paintOf(fill, node.w, node.h, context)));
+  if (node.stroke.length) setStroke(box, node.stroke[0], context);
   if (node.radius.length) [box.topLeftRadius, box.topRightRadius, box.bottomRightRadius, box.bottomLeftRadius] = node.radius;
   if (node.shadows.length) {
     box.effects = node.shadows.map((s) => ({
@@ -196,16 +211,19 @@ function picturePaint(id: string, node: Node, { images }: Context): Paint {
   return { type: "IMAGE", scaleMode: node.image_fit === "fit" ? "FIT" : "FILL", imageHash };
 }
 
-function setStroke(box: Outer | RectangleNode, stroke: Stroke) {
-  box.strokes = [solid(stroke.color)];
+function setStroke(box: Outer | RectangleNode, stroke: Stroke, context: Context) {
+  box.strokes = [shared(stroke.color, context)];
   box.strokeAlign = "INSIDE";
   [box.strokeTopWeight, box.strokeRightWeight, box.strokeBottomWeight, box.strokeLeftWeight] = stroke.widths;
 }
 
 const solid = ({ r, g, b, a }: Color): SolidPaint => ({ type: "SOLID", color: { r, g, b }, opacity: a });
 
-function paintOf(fill: Fill, w: number, h: number): Paint {
-  if (fill.stops.length === 1) return solid(fill.stops[0].color);
+// The same, with its variable if the owner wants them.
+const shared = (color: Color, { styles }: Context): SolidPaint => styles?.paint(solid(color)) ?? solid(color);
+
+function paintOf(fill: Fill, w: number, h: number, context: Context): Paint {
+  if (fill.stops.length === 1) return shared(fill.stops[0].color, context);
   const gradientStops = fill.stops.map((s) => ({ position: Math.min(Math.max(s.at, 0), 1), color: s.color }));
   return { type: "GRADIENT_LINEAR", gradientStops, gradientTransform: gradientMatrix(fill.angle, w, h) };
 }
@@ -229,12 +247,20 @@ function fillText(text: TextNode, node: Node, context: Context) {
   for (const span of node.text) {
     const end = start + span.text.length; // JavaScript and Figma both count UTF-16 units.
     if (end === start) continue;
-    text.setRangeFontName(start, end, context.fonts.pick(span));
-    text.setRangeFontSize(start, end, Math.max(span.size, 1));
-    text.setRangeFills(start, end, [span.gradient.length ? paintOf(span.gradient[0], node.w, node.h) : solid(span.color)]);
-    text.setRangeLineHeight(start, end, span.line_height > 0 ? { unit: "PIXELS", value: span.line_height } : { unit: "AUTO" });
-    text.setRangeLetterSpacing(start, end, { unit: "PIXELS", value: span.letter_spacing });
-    if (span.decoration !== "none") text.setRangeTextDecoration(start, end, span.decoration === "underline" ? "UNDERLINE" : "STRIKETHROUGH");
+    const look: Look = {
+      fontName: context.fonts.pick(span), fontSize: Math.max(span.size, 1),
+      lineHeight: span.line_height > 0 ? { unit: "PIXELS", value: span.line_height } : { unit: "AUTO" },
+      letterSpacing: { unit: "PIXELS", value: span.letter_spacing },
+      textDecoration: ({ none: "NONE", underline: "UNDERLINE", strikethrough: "STRIKETHROUGH" } as const)[span.decoration],
+    };
+    text.setRangeFontName(start, end, look.fontName);
+    text.setRangeFontSize(start, end, look.fontSize);
+    text.setRangeFills(start, end, [span.gradient.length ? paintOf(span.gradient[0], node.w, node.h, context) : shared(span.color, context)]);
+    text.setRangeLineHeight(start, end, look.lineHeight);
+    text.setRangeLetterSpacing(start, end, look.letterSpacing);
+    if (span.decoration !== "none") text.setRangeTextDecoration(start, end, look.textDecoration);
+    const style = context.styles?.text(look);
+    if (style) context.looks.push({ text, start, end, style });
     start = end;
   }
   text.textAlignHorizontal = ({ left: "LEFT", center: "CENTER", right: "RIGHT", justified: "JUSTIFIED" } as const)[node.text_align];

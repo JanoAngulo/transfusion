@@ -102,6 +102,13 @@ pub struct ImageData {
     pub base64: str
 }
 
+/// A colour that the page gives a name, such as `--brand: #b45309`. `value` is an `rgb()` colour.
+@derive(std.Json, Eq, Show)
+pub struct CssColor {
+    pub name: str
+    pub value: str
+}
+
 /// Everything that the capture script found on one page.
 @derive(std.Json, Eq, Show)
 pub struct Capture {
@@ -112,6 +119,7 @@ pub struct Capture {
     pub timed_out: bool = false
     pub root: Element
     pub images: Vec<ImageData> = []
+    pub colors: Vec<CssColor> = []
     pub warnings: Vec<str> = []
 }
 

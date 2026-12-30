@@ -11,7 +11,7 @@ import type { Node } from "./types.ts";
 type Box = { x: number; y: number; w: number; h: number; kind: string; fill: boolean };
 type State = "empty" | "ready" | "working" | "done" | "list" | "error";
 type Frame = { page: string; width: number; node: string; text: string; bad: boolean; notes: Note[] };
-type Choice = { pages: string[]; widths: number[]; asNew: boolean };
+type Choice = { pages: string[]; widths: number[]; asNew: boolean; styles: boolean };
 type Data = {
   folder?: string; pages?: string[]; step?: number; title?: string; count?: number; placement?: string; hint?: string; whole?: boolean;
   notes?: Note[]; boxes?: Box[]; pageHeight?: number; error?: string; width?: number; head?: string; more?: boolean; updated?: boolean; frames?: Frame[];
@@ -23,16 +23,16 @@ declare const ui: {
     folder: () => void; file: () => void; drop: (files: File[]) => void; page: (page: string) => void; select: (node: string) => void; choice: (choice: Choice) => void;
     import: (choice: Choice) => void; again: () => void; back: () => void; up: (from: State) => void;
   }) => void;
-  ask: (questions: string[]) => Promise<string>;
+  ask: (questions: string[], frames: number) => Promise<string>;
   found: (existing: number) => void;
-  setWidths: (widths: number[]) => void;
+  setLast: (widths: number[], styles: boolean) => void;
   frame: HTMLIFrameElement;
   idle: () => void;
 };
 
 let files: Chosen[] = [], folder = "", pages: string[] = [];
 let whole = true; // A folder, and not single files.
-let last: Choice = { pages: [], widths: [], asNew: false };
+let last: Choice = { pages: [], widths: [], asNew: false, styles: false };
 let running = new AbortController();
 let imports = 0;
 const building = new Set<string>(); // The frames that Figma is still creating.
@@ -162,14 +162,14 @@ async function start(choice: Choice) {
   if (!jobs.length) return folderPicker.click();
   const many = jobs.length > 1, label = (job: { page: string; width: number }) => `${shorten(job.page, 24)}, ${job.width} px`;
 
-  send({ type: "remember", widths: choice.widths });
+  send({ type: "remember", widths: choice.widths, styles: choice.styles });
   let copies: "none" | "asked" | "all" = choice.asNew ? "all" : "none";
-  send({ type: "check", id, folder, jobs });
+  send({ type: "check", id, folder, jobs, styles: choice.styles });
   try {
-    const { questions, error } = await answer<Checked>(keyOf(id), signal);
+    const { questions, styles, error } = await answer<Checked>(keyOf(id), signal);
     if (error) throw new Error(error);
-    if (questions.length && !choice.asNew) {
-      const said = await ui.ask(questions.map((q) => `${label(q)}: ${WHY[q.why]}`));
+    if (questions.length + styles.length && !choice.asNew) {
+      const said = await ui.ask([...questions.map((q) => `${label(q)}: ${WHY[q.why]}`), ...styles.map((name) => `${name}: ${WHY.changed}`)], questions.length);
       if (!said || mine !== running) return send({ type: "end", id });
       copies = said === "copies" ? "asked" : "none";
     }
@@ -265,7 +265,7 @@ ui.on({
 window.addEventListener("message", (event: MessageEvent<{ pluginMessage?: ToWindow }>) => {
   const message = isInside(event.source, window) ? undefined : event.data?.pluginMessage;
   if (message?.type === "found" && message.id === looks) ui.found((message satisfies Found).existing);
-  if (message?.type === "remembered" && message.widths.length && !pages.length) ui.setWidths(message.widths);
+  if (message?.type === "remembered" && message.widths.length && !pages.length) ui.setLast(message.widths, message.styles);
   if (message?.type !== "built" && message?.type !== "checked" && message?.type !== "ended") return;
   const key = keyOf(message.id, message.type === "built" ? message.job : undefined);
   building.delete(key);

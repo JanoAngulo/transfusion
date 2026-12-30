@@ -4,7 +4,7 @@ import { buildLayers } from "./build.ts";
 import { fakeFigma, node, span } from "./fake.ts";
 
 const layers = (root: ReturnType<typeof node>, images: { id: string; mime: string; base64: string }[] = []) =>
-  ({ version: 1, root, images, warnings: [] });
+  ({ version: 1, root, images, colors: [], warnings: [] });
 const row = { direction: "row" as const, gap: 16, padding: [1, 2, 3, 4], justify: "between" as const, align: "center" as const };
 
 test("a frame gets its size, place, colour and auto layout", async () => {

@@ -97,6 +97,7 @@ class FakeNode {
     if (!this.loaded.has(`${v.family} ${v.style}`)) throw new Error("load the font first");
     this.range(s, e, "fontName", v);
   }
+  async setRangeTextStyleIdAsync(s: number, e: number, v: string) { this.range(s, e, "textStyleId", v); }
   setRangeFontSize(s: number, e: number, v: unknown) { this.range(s, e, "fontSize", v); }
   setRangeFills(s: number, e: number, v: unknown) { this.range(s, e, "fills", v); }
   setRangeLineHeight(s: number, e: number, v: unknown) { this.range(s, e, "lineHeight", v); }
@@ -110,8 +111,29 @@ export function fakeFigma(fonts = ["Inter Regular", "Inter Bold"]): any {
   currentPage.selection = [];
   // Like Figma: a new layer lies on the page until it gets another parent.
   const make = (type: string) => { const n = new FakeNode(type, loaded); created.push(n); currentPage.appendChild(n); return n; };
+  const variables: any[] = [], collections: any[] = [], texts: any[] = [];
+  const item = (list: any[], prefix: string, more: object) => {
+    const data = new Map<string, string>(), made = { id: `${prefix}:${++nodes}`, getPluginData: (k: string) => data.get(k) ?? "", setPluginData: (k: string, v: string) => { data.set(k, v); }, ...more };
+    list.push(made);
+    return made;
+  };
   return {
-    created, currentPage,
+    created, currentPage, root: new FakeNode("DOCUMENT", loaded),
+    variables: {
+      getLocalVariablesAsync: async () => [...variables],
+      getLocalVariableCollectionsAsync: async () => [...collections],
+      createVariableCollection: (name: string) => item(collections, "Collection", { name, defaultModeId: "mode" }),
+      createVariable: (name: string, collection: any) => {
+        if (/[.{}]/.test(name)) throw new Error("invalid variable name");
+        if (variables.some((v) => v.name === name && v.variableCollectionId === collection.id)) throw new Error("duplicate variable name");
+        const valuesByMode: Record<string, unknown> = {};
+        return item(variables, "Variable", { name, variableCollectionId: collection.id, valuesByMode, setValueForMode: (mode: string, value: unknown) => { valuesByMode[mode] = value; } });
+      },
+      setBoundVariableForPaint: (paint: object, field: string, variable: any) => ({ ...paint, boundVariables: { [field]: { type: "VARIABLE_ALIAS", id: variable.id } } }),
+    },
+    allVariables: variables, allTextStyles: texts,
+    getLocalTextStylesAsync: async () => [...texts],
+    createTextStyle: () => item(texts, "Style", { name: "", paragraphSpacing: 0, paragraphIndent: 0, textCase: "ORIGINAL" }),
     createFrame: () => make("FRAME"),
     createText: () => make("TEXT"),
     createRectangle: () => make("RECTANGLE"),

@@ -28,6 +28,14 @@ A link to another page of the folder becomes a prototype link to the frame of th
 
 Figma links whole layers. A link in the middle of a sentence is left out, with a note. Links to websites and to a place on the same page are left out too.
 
+## Colours and text styles
+
+Turn on "Colour and text styles" to get Figma variables for the solid colours, and text styles for the fonts and sizes. A colour gets its name from the CSS custom properties on `<html>`, such as `--brand`, or else its hex value. The plugin uses an equal variable or text style of the file before it makes a new one.
+
+If the CSS gives a name another colour, the next import changes the variable. Every frame that uses this variable changes too, also frames that you do not import. The plugin asks first if you changed the variable or the text style in Figma. "Import copies" and "Import as new" leave the old ones as they are. Variables and styles that you made yourself are never changed.
+
+Gradients, shadows and drawings get no variables. Variables and text styles that are no longer used stay in the file.
+
 ## Update a page
 
 Choose the folder again after a change, and import the same pages. The plugin updates the frames that it made on this Figma page. They keep their place, their name, and the prototype links that lead to them. Links that you add to a layer inside a frame are lost.

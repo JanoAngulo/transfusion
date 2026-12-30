@@ -188,6 +188,29 @@ try {
   assert.deepEqual(await run(`[...document.querySelectorAll("#frames summary")].map((s) => s.textContent).filter((s) => s.includes("link"))`), ["1 link leads to a page that is not in Figma", "1 link in a text left out"]);
   assert.equal((await rows()).filter((r) => r.includes("Updated.")).length, 3);
   await picture("links");
+
+  // Colours and text looks become variables and text styles. A change by hand brings one question.
+  assert.equal(await run("figma.allVariables.length"), 0);
+  await click("#other"); await until(/ready/);
+  await click("#styles"); await picture("styles");
+  await says("go", /^Update 3 frames$/);
+  await click("#go"); await until(/working/); await until(/list|error/);
+  const names = () => run("figma.allVariables.map((v) => v.name).sort()");
+  const made = await names();
+  assert.ok(made.includes("card") && made.includes("ink"), made.join());
+  assert.ok(await run("figma.allTextStyles.length") > 1);
+  await run('figma.allVariables.find((v) => v.name === "ink").setValueForMode("mode", { r: 1, g: 0, b: 0 })');
+  await click("#again"); await wait(300);
+  assert.equal(await text("askTitle"), "Replace your changes?");
+  assert.equal(await text("askList"), "ink: you changed it in Figma");
+  await picture("styles question");
+  await click('#ask button[value="replace"]'); await until(/working/); await until(/list|error/);
+  assert.deepEqual(await names(), made);
+  assert.notEqual(await run('figma.allVariables.find((v) => v.name === "ink").valuesByMode.mode.r'), 1);
+  await call("Page.reload");
+  await wait(1000);
+  await until(/empty/);
+  assert.equal(await run('document.getElementById("styles").checked'), true);
   assert.deepEqual(errors, []);
   console.log("ok   the whole flow");
 } catch (error) {

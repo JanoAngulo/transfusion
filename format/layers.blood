@@ -117,12 +117,20 @@ pub struct Node {
     pub children: Vec<Node> = []
 }
 
+/// A colour with its name in the CSS of the page, such as `--brand`.
+@derive(std.Json, Eq, Show)
+pub struct NamedColor {
+    pub name: str
+    pub color: Color
+}
+
 /// A complete result of the converter.
 @derive(std.Json, Eq, Show)
 pub struct Layers {
     pub version: u64
     pub root: Node
     pub images: Vec<ImageData> = []
+    pub colors: Vec<NamedColor> = []
     pub warnings: Vec<str> = []
 }
 

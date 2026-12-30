@@ -83,6 +83,18 @@ const plain = (css) => css
   .replace(/\(in [a-z0-9-]+(?: [a-z]+ hue)?, /g, '(')
   .replace(/ in [a-z0-9-]+(?: [a-z]+ hue)?(?=,)/g, '');
 
+// The colours that the page gives a name, such as `--brand`. Names of Tailwind's own machinery say nothing.
+function namedColors() {
+  const colors = [], all = doc.documentElement.computedStyleMap ? doc.documentElement.computedStyleMap() : [];
+  for (const [name, values] of all) {
+    const value = String(values[0]).trim();
+    if (!name.startsWith('--') || name.startsWith('--tw-') || !CSS.supports('color', value)) continue;
+    if (/^(inherit|initial|unset|revert|revert-layer|currentcolor|transparent)$/i.test(value)) continue;
+    colors.push({ name, value: toRgb(value) });
+  }
+  return colors;
+}
+
 // `background-clip: text` paints the background only inside the letters.
 const clipsToText = (cs) => (cs.backgroundClip || cs.webkitBackgroundClip) === 'text';
 
@@ -440,7 +452,7 @@ async function settle() {
   for (const error of [...(window.__pageErrors || [])].slice(0, 5)) warnings.push('a script of the page stopped: ' + error.slice(0, 160));
   if (timedOut) warnings.push('the page did not finish loading in 10 seconds');
   await send(JSON.stringify({
-    version: 1, title: doc.title, viewport_width: width, page_height: height, timed_out: timedOut, root, images, warnings,
+    version: 1, title: doc.title, viewport_width: width, page_height: height, timed_out: timedOut, root, images, warnings, colors: namedColors(),
   }));
 })().catch((error) => send('error: ' + error));
 })();

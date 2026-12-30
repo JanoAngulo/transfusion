@@ -94,14 +94,14 @@ button{cursor:pointer;border:0;background:none}
 #changeFolder{position:absolute;right:16px;top:14px}
 
 /* Ready: the page at the chosen width, before the import */
-.plan{position:absolute;left:16px;right:16px;top:60px;height:218px;display:grid;place-items:center}
+.plan{position:absolute;left:16px;right:16px;top:60px;height:186px;display:grid;place-items:center}
 #shape{border-radius:9px;border:1.5px solid var(--blood);background:var(--raised);overflow:hidden}
 #shape iframe{color-scheme:light;display:block;border:0;height:900px;transform-origin:0 0;pointer-events:none;background:#fff;opacity:0;transition:opacity .25s}
 #shape iframe.in{opacity:1}
 /* What needs attention before the import: files that are not there, or Figma that is still busy */
-.about{position:absolute;left:16px;right:16px;top:284px;font-size:12.5px;line-height:28px;color:#ff93a0}
+.about{position:absolute;left:16px;right:16px;top:252px;font-size:12.5px;line-height:28px;color:#ff93a0}
 .about:empty{display:none}
-.old{position:absolute;right:16px;top:284px;font-size:12.5px;line-height:28px;color:var(--quiet)}
+.old{position:absolute;right:16px;top:252px;font-size:12.5px;line-height:28px;color:var(--quiet)}
 .error .old{display:none}
 .link{height:28px;font-weight:600;text-decoration:underline;text-underline-offset:3px;color:var(--text)}
 .link:hover{color:#fff}
@@ -124,10 +124,11 @@ details[open]>summary::before{transform:rotate(45deg)}
 .sheetlist{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:6;border-radius:14px;background:var(--lifted);box-shadow:0 12px 36px rgba(0,0,0,.7);padding:8px}
 .pages{position:relative}
 .sheetlist div{max-height:196px;overflow-y:auto}
-.field .sheetlist label{display:flex;align-items:center;gap:11px;min-height:32px;padding:0 8px;border-radius:8px;color:var(--text);cursor:pointer}
-.sheetlist label:hover{background:rgba(255,255,255,.07)}
-.sheetlist input{flex:none;appearance:none;width:18px;height:18px;border:1.5px solid #9a9a9a;border-radius:5px}
-.sheetlist input:checked{border-color:var(--blood);background:var(--blood) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.500 8.500 3 3 6-7'/%3E%3C/svg%3E") center/100%}
+.switch{grid-column:2;margin-top:8px}
+.field .sheetlist label,.field .switch{display:flex;align-items:center;gap:11px;min-height:32px;padding:0 8px;border-radius:8px;color:var(--text);cursor:pointer}
+.sheetlist label:hover,.switch:hover{background:rgba(255,255,255,.07)}
+.sheetlist input,.switch input{flex:none;appearance:none;width:18px;height:18px;border:1.5px solid #9a9a9a;border-radius:5px}
+.sheetlist input:checked,.switch input:checked{border-color:var(--blood);background:var(--blood) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.500 8.500 3 3 6-7'/%3E%3C/svg%3E") center/100%}
 .sheetlist p{display:flex;gap:18px;padding:4px 8px 0}
 .pour[aria-disabled=true]{color:rgba(255,255,255,.62)}
 /* Several frames: a list and not a 3D view */
@@ -242,6 +243,7 @@ select.well option{background:#191919;color:#f2f2f2}
       <div class="field"><span id="widthsLabel">Widths</span>
         <div class="presets" role="group" aria-labelledby="widthsLabel"><button type="button" data-w="1440">Desktop 1440</button><button type="button" data-w="768">Tablet 768</button><button type="button" data-w="390">Phone 390</button></div>
         <div class="size"><input class="well" id="width" type="number" min="200" max="4000" step="1" inputmode="numeric" placeholder="Other width" aria-label="Other width"><span>px</span></div>
+        <label class="switch" title="Colours become variables, and text gets text styles"><input type="checkbox" id="styles">Colour and text styles</label>
         <p id="widthHint" role="status"></p>
       </div>
     </div>
@@ -263,7 +265,7 @@ select.well option{background:#191919;color:#f2f2f2}
     <button class="ring" id="again" type="button" style="position:absolute;right:16px;bottom:23px;width:128px;padding:0">Import again</button>
   </section>
 </main>
-<dialog id="ask" aria-labelledby="askTitle"><form method="dialog"><h1 id="askTitle"></h1><p>An update replaces everything in it. A copy goes beside it, and your frame stays.</p><ul id="askList"></ul>
+<dialog id="ask" aria-labelledby="askTitle"><form method="dialog"><h1 id="askTitle"></h1><p id="askHelp"></p><ul id="askList"></ul>
   <div><button class="solid" value="copies">Import copies</button><button class="ring" value="replace">Replace</button><button class="link" value="">Cancel</button></div></form></dialog>
 <p class="sr" role="status" id="status"></p>
 
@@ -275,12 +277,12 @@ select.well option{background:#191919;color:#f2f2f2}
    ui.preview(html, missing)  shows a page in the ready view. An empty text stops it.
    ui.on({folder, file, drop, page, select, import, again, back, up})
      up is the Back button. It gets the state that it leaves.
-     drop gets the files. A dropped folder goes to the field #folder-input. import and choice get {pages, widths, asNew}.
+     drop gets the files. A dropped folder goes to the field #folder-input. import and choice get {pages, widths, asNew, styles}.
      page gets the page to preview, and select gets the `node` of a frame in the list.
    A frame in the list is {page, width, node, text, bad, notes}. It cannot be clicked without `node`.
-   ui.setWidths(widths)  chooses the widths before the first page is there.
+   ui.setLast(widths, styles)  sets the choice of the last import before the first page is there.
    ui.found(n)  says how many of the chosen frames are already in Figma.
-   ui.ask(lines)  asks before frames are replaced: "copies", "replace" or "".
+   ui.ask(lines, frames)  asks before something is replaced. The first `frames` lines are frames: "copies", "replace" or "".
    ui.frame  the iframe for the page. Set srcdoc or src on it, never move it.
    ui.idle()  Figma has finished all layers, so the hint about it goes away.
    ui.view() the size of that iframe, {w, h} */
@@ -455,7 +457,7 @@ function look(p) { if (p && p !== shown) { shown = p; call('page', p) } }
 function setAll(yes) { chosen = new Set(yes ? pages : []); for (const box of $('pageList').querySelectorAll('input')) box.checked = yes; count(); look(picked()[0]) }
 /* What the import does with frames that are already in Figma. */
 let asNew = false, old = 0, counted = 0
-const choice = () => ({pages: picked(), widths: allWidths(), asNew})
+const choice = () => ({pages: picked(), widths: allWidths(), asNew, styles: $('styles').checked})
 function found(existing) {
   const n = picked().length * allWidths().length, all = existing === n, spot = $('old'); old = existing
   if (!existing) asNew = false
@@ -479,13 +481,14 @@ function count() {
   return !why
 }
 /* The widths of the last import. A width without a button of its own goes into the field. */
-function setWidths(list) {
+function setLast(list, styles) {
+  $('styles').checked = styles
   const own = [...document.querySelectorAll('[data-w]')].map(b => +b.dataset.w), rest = list.find(w => !own.includes(w))
   widths = new Set(list.filter(w => own.includes(w))); $('width').value = rest ?? ''; focus = allWidths()[0] ?? focus
 }
 function setPlan() {
   const w = focus
-  const h = tall(w), k = Math.min(345 / w, 215 / h), next = {w: w * k, h: h * k}, el = $('shape')
+  const h = tall(w), k = Math.min(345 / w, 183 / h), next = {w: w * k, h: h * k}, el = $('shape')
   el.style.width = next.w + 'px'; el.style.height = next.h + 'px'
   if (el.firstChild) { el.firstChild.style.width = w + 'px'; el.firstChild.style.transform = `scale(${k})` }
   if (shape && !calm.matches && (shape.w !== next.w || shape.h !== next.h)) { const now = el.getAnimations().length ? el.getBoundingClientRect() : {width: shape.w, height: shape.h}
@@ -625,9 +628,10 @@ $('setup').onsubmit = e => { e.preventDefault()
   if (setup.classList.contains('bare')) return call('folder')
   if (!count()) return (picked().length ? $('width') : $('pageBox').firstElementChild).focus()
   call('import', choice()) }
-function ask(names) {
+function ask(names, frames = names.length) {
   const box = $('ask')
-  text('askTitle', names.length === 1 ? 'Replace this frame?' : `Replace these ${names.length} frames?`); $('askList').replaceChildren(...names.map(n => make('li', n)))
+  text('askTitle', frames < names.length ? 'Replace your changes?' : names.length === 1 ? 'Replace this frame?' : `Replace these ${names.length} frames?`); $('askList').replaceChildren(...names.map(n => make('li', n)))
+  text('askHelp', frames < names.length ? 'Replace takes everything from the page. Copies go beside your work, and it stays.' : 'An update replaces everything in it. A copy goes beside it, and your frame stays.')
   box.returnValue = ''; box.showModal() // Escape means Cancel.
   return new Promise(done => { box.onclose = () => done(box.returnValue) })
 }
@@ -643,7 +647,7 @@ addEventListener('drop', e => {
 /* The last result is still in the window, so a cancelled drag goes back to it. */
 let kept = {}
 const leave = () => show(before, kept)
-return {show: (s, d = {}) => { if (s !== 'dragging') kept = d; show(s, d) }, on: o => Object.assign(calls, o), frame, preview, ask, found, setWidths, idle: () => { hint = ''; if (!$('about').children.length) $('about').textContent = '' }, view: () => ({w: page.w, h: page.h})}
+return {show: (s, d = {}) => { if (s !== 'dragging') kept = d; show(s, d) }, on: o => Object.assign(calls, o), frame, preview, ask, found, setLast, idle: () => { hint = ''; if (!$('about').children.length) $('about').textContent = '' }, view: () => ({w: page.w, h: page.h})}
 })()
 </script>
 

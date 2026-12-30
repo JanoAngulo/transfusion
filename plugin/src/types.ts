@@ -54,4 +54,5 @@ export type Node = {
 };
 
 export type ImageData = { id: string; mime: string; base64: string };
-export type Layers = { version: number; root: Node; images: ImageData[]; warnings: string[] };
+export type NamedColor = { name: string; color: Color };
+export type Layers = { version: number; root: Node; images: ImageData[]; colors: NamedColor[]; warnings: string[] };

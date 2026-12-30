@@ -19,7 +19,9 @@ pub fn convert(page: w2f.format.Capture) -> w2f.format.Layers fails { ConvertErr
     root.name = if page.title.is_empty() { "Page" } else { page.title.clone() }
     root.clip = true
     root.size_y = own_size(Kid { node: root.clone() }).size_y
-    w2f.format.Layers { version: w2f.format.VERSION, root, images: page.images.clone(), warnings: without_repeats(warnings) }
+    let colors: Vec<w2f.format.NamedColor> = []
+    for c in page.colors { if parse_color(c.value) is .Some(color) { colors.push(w2f.format.NamedColor { name: c.name.clone(), color }) } }
+    w2f.format.Layers { version: w2f.format.VERSION, root, images: page.images.clone(), colors, warnings: without_repeats(warnings) }
 }
 
 /// `<html>` and a `<body>` without a style of its own become one frame.

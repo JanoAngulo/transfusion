@@ -86,6 +86,7 @@ for (const name of names) {
     } else if (name === "links") {
       const linked = (node) => [...(node.link ? [[node.kind, node.name, node.link]] : []), ...node.children.flatMap(linked)];
       assert.deepEqual(linked(layers.root), [["text", "Menu", "menu.html"], ["frame", "card", "shop/index.html"], ["text", "About us", "about.html"]]);
+      assert.deepEqual(layers.colors.map(({ name, color }) => [name, Math.round(color.r * 255)]).sort(), [["--card", 238], ["--ink", 17]]);
       assert.deepEqual(layers.warnings, ["link in a sentence: “the menu” to menu.html"]);
     } else if (name === "tailwind") {
       assert.match(JSON.stringify(layers.root), /Poppins/);

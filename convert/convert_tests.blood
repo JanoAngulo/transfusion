@@ -171,3 +171,11 @@ test "a text is a link only if all its words are" {
     assert layers.root.children[1].link == ""
     assert layers.root.children[1].text[1].link == "menu.html"
 }
+
+test "named colours are read, and other values are left out" {
+    let named = w2f.format.Capture { colors: [w2f.format.CssColor { name: "--brand", value: "rgba(255, 0, 0, 1)" }, w2f.format.CssColor { name: "--gap", value: "8px" }], ..page([text(0.0, 0.0, 90.0, [run("One", "400")], 1)]) }
+    let layers = convert(named)?
+    assert layers.colors.len() == 1
+    assert layers.colors[0].name == "--brand"
+    assert layers.colors[0].color.r == 1.0
+}

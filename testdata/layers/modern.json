@@ -700,6 +700,7 @@
     ]
   },
   "images": [],
+  "colors": [],
   "warnings": [
     "the box around \"npm install\" is left out, because its text wraps"
   ]

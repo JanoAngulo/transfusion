@@ -8,20 +8,23 @@ figma.showUI(__html__, { width: 380, height: 560, title: "Transfusion" });
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const WIDTHS = "widths";
+const WIDTHS = "widths", STYLES = "styles";
+const stored = (key: string) => figma.clientStorage.getAsync(key).catch(() => undefined);
+const store = (key: string, value: unknown) => figma.clientStorage.setAsync(key, value).catch(() => {});
 
 async function handle(message: ToMain) {
-  // Without the storage, only the last widths are lost. The import must still work.
-  if (message.type === "hello") send({ type: "remembered", widths: usableWidths(await figma.clientStorage.getAsync(WIDTHS).catch(() => [])) });
-  if (message.type === "remember") await figma.clientStorage.setAsync(WIDTHS, message.widths).catch(() => {});
+  // Without the storage, only the last choice is lost. The import must still work.
+  if (message.type === "hello") send({ type: "remembered", widths: usableWidths(await stored(WIDTHS)), styles: (await stored(STYLES)) === true });
+  if (message.type === "remember") await Promise.all([store(WIDTHS, message.widths), store(STYLES, message.styles)]);
   if (message.type === "look") send({ type: "found", id: message.id, existing: countExisting(figma, message.folder, message.jobs) });
   if (message.type === "check") {
     try {
       const session = new Session(figma, message.folder, message.jobs);
       sessions.set(message.id, session);
-      send({ type: "checked", id: message.id, questions: session.check().questions, error: "" });
+      if (message.styles) await session.useStyles();
+      send({ type: "checked", id: message.id, questions: session.check().questions, styles: session.changedStyles(), error: "" });
     } catch (error) {
-      send({ type: "checked", id: message.id, questions: [], error: `Figma could not look for earlier imports: ${reasonOf(error)}` });
+      send({ type: "checked", id: message.id, questions: [], styles: [], error: `Figma could not look for earlier imports: ${reasonOf(error)}` });
     }
   }
   if (message.type === "begin") sessions.get(message.id)?.start(message.copies);
