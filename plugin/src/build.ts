@@ -5,7 +5,9 @@ import type { Color, Fill, Layers, Layout, Node, Stroke, TextSpan } from "./type
 type Built = Outer | TextNode | RectangleNode;
 type Place = { x: number; y: number };
 type Measure = (made: SceneNode) => Rect | null;
-type Context = { api: PluginAPI; images: Map<string, string>; fonts: Fonts; warnings: string[]; count: number; placed: { made: Built; wanted: Place }[] };
+type Context = { api: PluginAPI; images: Map<string, string>; fonts: Fonts; warnings: string[]; count: number; placed: { made: Built; wanted: Place }[]; links: Link[] };
+// A layer that leads to another page of the folder.
+export type Link = { layer: SceneNode & ReactionMixin; page: string };
 
 // `into` gives an old frame that gets the new content and stays where it is. It is asked at the last
 // moment, when nothing can fail or change any more. `measure` tells where a layer is on the page. Only
@@ -21,7 +23,7 @@ export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measu
       warnings.push(`Figma refused a picture: ${error instanceof Error ? error.message : error}`);
     }
   }
-  const context: Context = { api, images, fonts, warnings, count: 0, placed: [] };
+  const context: Context = { api, images, fonts, warnings, count: 0, placed: [], links: [] };
   const fresh = api.createFrame();
   let frame: Outer = fresh;
   try {
@@ -37,7 +39,7 @@ export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measu
     fresh.remove();
     throw error;
   }
-  return { frame, count: context.count, warnings, shift: largestShift(frame, context, measure) };
+  return { frame, count: context.count, warnings, links: context.links, shift: largestShift(frame, context, measure) };
 }
 
 // Gives an old frame the look and the layers of the new one. The old frame itself stays, because
@@ -90,6 +92,7 @@ function buildChild(node: Node, parent: Outer, context: Context, parentPlace: Pl
   parent.appendChild(made);
   const wanted = { x: parentPlace.x + node.x, y: parentPlace.y + node.y };
   context.placed.push({ made, wanted });
+  if (node.link) context.links.push({ layer: made, page: node.link });
 
   if (node.kind === "text") fillText(made as TextNode, node, context);
   else if (node.kind === "image") fillBox(made as RectangleNode, node, context);

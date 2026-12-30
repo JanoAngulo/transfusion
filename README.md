@@ -22,9 +22,15 @@ A Figma plugin that turns HTML pages into editable layers: real text, images and
 
 Every page gets a row on the canvas, and every width a column. Up to 40 frames fit in one import. The last screen says how well the layers match your page, and what is missing or left out.
 
+## Links between pages
+
+A link to another page of the folder becomes a prototype link to the frame of that page. It uses the frame with the same width, or with the nearest one. Import the pages together, or update a page after you import the page that it leads to.
+
+Figma links whole layers. A link in the middle of a sentence is left out, with a note. Links to websites and to a place on the same page are left out too.
+
 ## Update a page
 
-Choose the folder again after a change, and import the same pages. The plugin updates the frames that it made on this Figma page. They keep their place, their name, and the prototype links that lead to them. Links that start at a layer inside a frame are lost.
+Choose the folder again after a change, and import the same pages. The plugin updates the frames that it made on this Figma page. They keep their place, their name, and the prototype links that lead to them. Links that you add to a layer inside a frame are lost.
 
 The plugin asks before it replaces a frame that you changed, a component, or a frame of a page with another title. A frame that you change during the import is never replaced: you get a copy. "Import as new" leaves all old frames as they are.
 

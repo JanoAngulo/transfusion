@@ -1,6 +1,6 @@
 // One import with all its frames: finds the frames to update, and places the new ones.
-import { buildLayers } from "./build.ts";
-import { findFrames, fingerprint, importedFrames, isChanged, isFrom, readOrigin, writeOrigin, type Outer } from "./origin.ts";
+import { buildLayers, type Link } from "./build.ts";
+import { findFrames, fingerprint, importedFrames, isChanged, isFrom, readOrigin, setLink, writeOrigin, type Outer } from "./origin.ts";
 import { Board, pushDown, type Box } from "./places.ts";
 import type { Layers } from "./types.ts";
 
@@ -8,6 +8,9 @@ import type { Layers } from "./types.ts";
 export type Job = { page: string; width: number; title: string };
 // Why the owner must agree before a frame is replaced.
 export type Question = { page: string; width: number; why: "changed" | "title" | "component" | "copies" };
+
+// The links of one frame that could not be made: the pages without a frame.
+export type Left = { page: string; width: number; warnings: string[] };
 
 const boxOf = (node: SceneNode): Box => {
   const { x, y, width, height } = node.absoluteBoundingBox ?? node;
@@ -28,6 +31,7 @@ export class Session {
   #copies: "none" | "asked" | "all" = "none";
   #touched: Outer[] = [];
   #selection: string;
+  #links: { job: Job; frame: Outer; links: Link[] }[] = [];
 
   // The owner can open another page of the file at any time. This import stays on this one.
   constructor(api: PluginAPI, folder: string, jobs: Job[]) {
@@ -98,10 +102,53 @@ export class Session {
     }
     writeOrigin(frame, { folder: this.#folder, page: job.page, width: job.width }, job.title, isOwnName ? "" : frame.name);
     this.#touched.push(frame);
+    this.#links.push({ job, frame, links: built.links });
     return { ...built, updated, isLate };
   }
 
-  end() {
+  async end(): Promise<Left[]> {
+    this.#arrange();
+    return this.#connect();
+  }
+
+  // Adds the links between the pages. It comes last, because a page can lead to a later one.
+  async #connect(): Promise<Left[]> {
+    const work = this.#links.filter(({ frame, links }) => links.length && !frame.removed);
+    if (!work.length) return [];
+    // Figma can only open frames that lie on the page itself or in a section.
+    const frames = importedFrames(this.#page)
+      .filter((f) => (f.parent === this.#page || f.parent?.type === "SECTION") && isFrom(f, { folder: this.#folder }))
+      .map((frame) => ({ frame, origin: readOrigin(frame)!, ...boxOf(frame) }));
+    const left: Left[] = [];
+    for (const { job, links } of work) {
+      // The nearest width, then the frames of this import, then the ones that the owner did not rename.
+      const rank = ({ frame, origin }: (typeof frames)[number]) =>
+        [Math.abs(origin.width - job.width), Number(!this.#touched.includes(frame)), Number(origin.name !== frame.name)];
+      const targets = new Map<string, Outer | undefined>(), warnings = new Set<string>();
+      for (const { layer, page } of links) {
+        if (!targets.has(page)) {
+          const [best] = frames.filter((f) => f.origin.page === page).sort((a, b) => {
+            const [x, y] = [rank(a), rank(b)];
+            return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || a.y - b.y || a.x - b.x;
+          });
+          targets.set(page, best?.frame);
+        }
+        const target = targets.get(page);
+        if (!target) warnings.add(`link without a frame: ${page}`);
+        else {
+          try {
+            await setLink(layer, target);
+          } catch (error) {
+            warnings.add(`Figma refused the link to ${page}: ${error instanceof Error ? error.message : error}`);
+          }
+        }
+      }
+      if (warnings.size) left.push({ page: job.page, width: job.width, warnings: [...warnings] });
+    }
+    return left;
+  }
+
+  #arrange() {
     const frames = this.#touched.filter((f) => !f.removed);
     if (!frames.length) return;
     // A page that became longer pushes the pages below it down.

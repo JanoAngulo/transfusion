@@ -14,7 +14,7 @@ async function run(api: any, jobs: [string, number, number][], copies = false, w
   session.start(copies ? "asked" : "none");
   const updated = [];
   for (const [page, width, height] of jobs) updated.push((await session.build(job(page, width), layers(page, width, height, words))).updated);
-  session.end();
+  await session.end();
   return updated;
 }
 
@@ -68,7 +68,7 @@ test("a frame that was deleted during the import is made again", async () => {
   session.start("none");
   api.currentPage.children[0].remove();
   assert.equal((await session.build(job("a", 1440), layers("a", 1440, 100))).updated, false);
-  session.end();
+  await session.end();
   assert.equal(api.currentPage.children.length, 1);
 });
 
@@ -136,7 +136,7 @@ test("the import stays on the page of the file where it was checked", async () =
   api.currentPage = fakeFigma().currentPage;
   session.start("none");
   assert.equal((await session.build(job("a", 1440), layers("a", 1440, 100))).updated, true);
-  session.end();
+  await session.end();
   assert.equal(first.children.length, 1);
   assert.equal(api.currentPage.children.length, 0);
 });
@@ -148,7 +148,7 @@ test("the owner's new selection stays", async () => {
   session.start("none");
   await session.build(job("a", 1440), layers("a", 1440, 100));
   api.currentPage.selection = [note];
-  session.end();
+  await session.end();
   assert.deepEqual(api.currentPage.selection, [note]);
 });
 
@@ -159,4 +159,68 @@ test("an import as new touches no old frame", async () => {
   session.start("all");
   const { frame, updated, isLate } = await session.build(job("a", 1440), layers("a", 1440, 100));
   assert.deepEqual([frame === old, updated, isLate], [false, false, false]);
+});
+
+// Every page has one button to each of the other pages.
+async function runLinked(api: any, jobs: [string, number][], to: Record<string, string[]>, copies: "none" | "all" = "none") {
+  const session = new Session(api, "site", jobs.map(([page, width]) => job(page, width)));
+  session.start(copies);
+  for (const [page, width] of jobs) {
+    const root = node({ name: page, w: width, h: 100, children: (to[page] ?? []).map((link) => node({ name: `to ${link}`, link })) });
+    await session.build(job(page, width), { version: 1, images: [], warnings: [], root });
+  }
+  return session.end();
+}
+const goal = (api: any, layer: any) => { const to = layer.reactions[0]?.actions[0].destinationId; return api.currentPage.children.find((f: any) => f.id === to)?.name; };
+
+test("pages lead to each other at the same width, and an update brings no question", async () => {
+  const api = fakeFigma(), jobs: [string, number][] = [["a", 1440], ["a", 390], ["b", 1440], ["b", 390]], to = { a: ["b"], b: ["a"] };
+  for (let round = 0; round < 2; round += 1) {
+    assert.deepEqual(await runLinked(api, jobs, to), []);
+    assert.deepEqual(api.currentPage.children.map((f: any) => goal(api, f.children[0])), ["b, 1440", "b, 390", "a, 1440", "a, 390"]);
+    assert.deepEqual(check(api, ...jobs.map(([p, w]) => job(p, w))), { existing: 4, questions: [] });
+  }
+});
+
+test("a link uses the nearest width and earlier imports, and says which page is missing", async () => {
+  const api = fakeFigma();
+  await runLinked(api, [["b", 1440], ["b", 390]], {});
+  assert.deepEqual(await runLinked(api, [["a", 768]], { a: ["b", "c", "c"] }), [{ page: "a", width: 768, warnings: ["link without a frame: c"] }]);
+  const a = api.currentPage.children.find((f: any) => f.name === "a");
+  assert.equal(goal(api, a.children[0]), "b, 390");
+  assert.deepEqual(a.children[1].reactions, []);
+});
+
+test("copies lead to copies", async () => {
+  const api = fakeFigma(), jobs: [string, number][] = [["a", 1440], ["b", 1440]];
+  await runLinked(api, jobs, { a: ["b"] });
+  await runLinked(api, jobs, { a: ["b"] }, "all");
+  const [, oldB, newA, newB] = api.currentPage.children;
+  assert.equal(newA.children[0].reactions[0].actions[0].destinationId, newB.id);
+  assert.notEqual(newB, oldB);
+});
+
+test("a link that the owner changes, adds or removes brings the question, and a deleted target does not", async () => {
+  const mine = (api: any, change: (layer: any, reaction: any) => void) => { const [layer] = api.currentPage.children[0].children; change(layer, structuredClone(layer.reactions[0])); return check(api, job("a", 1440)).questions.map((q) => q.why); };
+  const cases: [string[], (layer: any, reaction: any) => void][] = [
+    [["changed"], (l) => { l.reactions = []; }],
+    [["changed"], (l, r) => { l.reactions = [r, r]; }],
+    [["changed"], (l, r) => { r.actions[0].destinationId = "other"; l.reactions = [r]; }],
+    [["changed"], (l, r) => { r.actions[0].transition = { type: "DISSOLVE" }; l.reactions = [r]; }],
+    [[], (l, r) => { r.actions[0].destinationId = null; l.reactions = [r]; }],
+  ];
+  for (const [why, change] of cases) {
+    const api = fakeFigma();
+    await runLinked(api, [["a", 1440], ["b", 1440]], { a: ["b"] });
+    assert.deepEqual(mine(api, change), why, String(change));
+  }
+});
+
+test("a change during the import still brings the question after the links are there", async () => {
+  const api = fakeFigma(), session = new Session(api, "site", [job("a", 1440), job("b", 1440)]);
+  await session.build(job("a", 1440), { version: 1, images: [], warnings: [], root: node({ name: "a", children: [node({ link: "b" })] }) });
+  api.currentPage.children[0].children[0].name = "Mine";
+  await session.build(job("b", 1440), layers("b", 1440, 100));
+  await session.end();
+  assert.deepEqual(check(api, job("a", 1440)).questions.map((q) => q.why), ["changed"]);
 });

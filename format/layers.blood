@@ -76,6 +76,8 @@ pub struct TextSpan {
     pub decoration: str = "none"
     /// Empty, or one gradient that replaces `color`.
     pub gradient: Vec<Fill> = []
+    /// The address of the link around this piece, or empty.
+    pub link: str = ""
 }
 
 /// One Figma layer. `x` and `y` are measured from the parent layer.
@@ -110,6 +112,8 @@ pub struct Node {
     /// How a picture in `fills` uses the space: `fill`, `fit` or `stretch`.
     pub image_fit: str = "fill"
     pub svg: str = ""
+    /// The address that the whole layer leads to, or empty.
+    pub link: str = ""
     pub children: Vec<Node> = []
 }
 

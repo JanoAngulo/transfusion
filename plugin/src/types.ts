@@ -25,6 +25,7 @@ export type TextSpan = {
   color: Color;
   decoration: "none" | "underline" | "strikethrough";
   gradient: Fill[];
+  link: string;
 };
 
 export type Node = {
@@ -48,6 +49,7 @@ export type Node = {
   text_align: "left" | "center" | "right" | "justified";
   image_fit: "fill" | "fit" | "stretch";
   svg: string;
+  link: string;
   children: Node[];
 };
 

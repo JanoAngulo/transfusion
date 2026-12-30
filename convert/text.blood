@@ -21,7 +21,15 @@ pub fn text_node(e: w2f.format.Element) -> w2f.format.Node {
         size_y: "hug"
         text: spans
         text_align: text_align(e.css.text_align)
+        link: common_link(e.text)
     }
+}
+
+/// The link of a text if all its words have the same one. Figma can only link a whole layer.
+priv fn common_link(runs: Vec<w2f.format.TextRun>) -> str {
+    let links: Vec<str> = []
+    for run in runs { if !run.text.trim().is_empty() && !links.contains(run.link) { links.push(run.link.clone()) } }
+    if links.len() == 1 { links[0].clone() } else { "" }
 }
 
 /// `true` if the browser had to break lines. Lines that the author made with `<br>` do not count:
@@ -52,6 +60,7 @@ priv fn text_span(run: w2f.format.TextRun) -> w2f.format.TextSpan {
         color: parse_color(css.color) ?? w2f.format.Color {}
         decoration
         gradient: if parse_gradient(css.gradient) is .Some(fill) { [fill] } else { [] }
+        link: run.link.clone()
     }
 }
 

@@ -34,7 +34,15 @@ priv fn page_element(html: w2f.format.Element) -> w2f.format.Element {
 ///
 /// The position of the result is still measured from the page. `frame_node` changes it to the
 /// position in the parent.
+///
+/// A link stays also when its element is removed: then the layer inside gets it.
 pub fn node_of(e: w2f.format.Element, mut warnings: Vec<str>) -> Option<w2f.format.Node> {
+    let made = layer_of(e, mut warnings) ?? return .None
+    if made.link.is_empty() { made.link = e.link.clone() }
+    .Some(made)
+}
+
+priv fn layer_of(e: w2f.format.Element, mut warnings: Vec<str>) -> Option<w2f.format.Node> {
     if opacity(e) <= 0.01 { warnings.push("${layer_name(e)}: is invisible (opacity 0)") }
     for effect in e.css.unsupported { warnings.push("${layer_name(e)}: left out $effect") }
     if e.tag == "#text" { return .Some(at_page(text_node(e), e.rect)) }

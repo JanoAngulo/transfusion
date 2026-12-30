@@ -4,12 +4,12 @@ import type { Node, TextSpan } from "./types.ts";
 export function node(part: Partial<Node>): Node {
   return {
     kind: "frame", name: "", x: 0, y: 0, w: 10, h: 10, fills: [], stroke: [], radius: [], shadows: [], clip: false, opacity: 1,
-    layout: [], size_x: "fixed", size_y: "fixed", absolute: false, text: [], text_align: "left", image_fit: "fill", svg: "", children: [], ...part,
+    layout: [], size_x: "fixed", size_y: "fixed", absolute: false, text: [], text_align: "left", image_fit: "fill", svg: "", link: "", children: [], ...part,
   };
 }
 
 export function span(text: string, part: Partial<TextSpan> = {}): TextSpan {
-  return { text, family: "Inter", size: 16, weight: 400, italic: false, line_height: 0, letter_spacing: 0, color: { r: 0, g: 0, b: 0, a: 1 }, decoration: "none", gradient: [], ...part };
+  return { text, family: "Inter", size: 16, weight: 400, italic: false, line_height: 0, letter_spacing: 0, color: { r: 0, g: 0, b: 0, a: 1 }, decoration: "none", gradient: [], link: "", ...part };
 }
 
 let nodes = 0;
@@ -44,6 +44,14 @@ class FakeNode {
     Object.assign(copy, structuredClone({ ...look, loaded: null }), { loaded: this.loaded, data: new Map(data) });
     for (const child of this.children) copy.appendChild(child.clone());
     return copy;
+  }
+  reactions: unknown[] = [];
+  async setReactionsAsync(value: { actions: { destinationId: string }[] }[]) {
+    let top: FakeNode = this;
+    while (top.parent) top = top.parent;
+    const target = top.children.find((c) => c.id === value[0].actions[0].destinationId);
+    if (!target) throw new Error("the destination must be a frame on the same page");
+    this.reactions = value;
   }
   getStyledTextSegments() { return this.ranges; }
   findAllWithCriteria({ types, pluginData }: { types: string[]; pluginData: { keys: string[] } }): FakeNode[] {

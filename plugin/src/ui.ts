@@ -3,7 +3,7 @@ import { collectPage, type Chosen } from "./collect.ts";
 import { importPage } from "./import.ts";
 import prelude from "./prelude.js";
 import { groupNotes, placement, shorten, type Note } from "./notes.ts";
-import { isInside, type Built, type Checked, type Found, type ToMain, type ToWindow } from "./messages.ts";
+import { isInside, type Built, type Checked, type Ended, type Found, type ToMain, type ToWindow } from "./messages.ts";
 import { runQueue } from "./queue.ts";
 import type { Job, Question } from "./session.ts";
 import type { Node } from "./types.ts";
@@ -25,6 +25,7 @@ declare const ui: {
   }) => void;
   ask: (questions: string[]) => Promise<string>;
   found: (existing: number) => void;
+  setWidths: (widths: number[]) => void;
   frame: HTMLIFrameElement;
   idle: () => void;
 };
@@ -161,6 +162,7 @@ async function start(choice: Choice) {
   if (!jobs.length) return folderPicker.click();
   const many = jobs.length > 1, label = (job: { page: string; width: number }) => `${shorten(job.page, 24)}, ${job.width} px`;
 
+  send({ type: "remember", widths: choice.widths });
   let copies: "none" | "asked" | "all" = choice.asNew ? "all" : "none";
   send({ type: "check", id, folder, jobs });
   try {
@@ -194,9 +196,17 @@ async function start(choice: Choice) {
     send({ type: "build", id, job, layers });
     const built = await answer<Built>(key, signal);
     if (built.error) throw new Error(built.error);
+    built.warnings.unshift(...layers.warnings); // Figma knows only its own ones.
     return { built, data };
   }, signal);
   send({ type: "end", id });
+  // After a stop, Figma can still be busy with a frame, so the window does not wait for the links.
+  const { left } = await answer<Ended>(keyOf(id), signal).catch(() => ({ left: [] }) as Pick<Ended, "left">);
+  for (const result of results) {
+    if (result.state !== "done") continue;
+    const { built } = result.value;
+    built.warnings.push(...left.filter((l) => l.page === built.job.page && l.width === built.job.width).flatMap((l) => l.warnings));
+  }
   if (mine !== running) return; // Another folder or import is on the screen now.
 
   const finished = results.filter((result) => result.state === "done").length;
@@ -255,7 +265,8 @@ ui.on({
 window.addEventListener("message", (event: MessageEvent<{ pluginMessage?: ToWindow }>) => {
   const message = isInside(event.source, window) ? undefined : event.data?.pluginMessage;
   if (message?.type === "found" && message.id === looks) ui.found((message satisfies Found).existing);
-  if (message?.type !== "built" && message?.type !== "checked") return;
+  if (message?.type === "remembered" && message.widths.length && !pages.length) ui.setWidths(message.widths);
+  if (message?.type !== "built" && message?.type !== "checked" && message?.type !== "ended") return;
   const key = keyOf(message.id, message.type === "built" ? message.job : undefined);
   building.delete(key);
   if (!building.size) ui.idle();
@@ -263,3 +274,4 @@ window.addEventListener("message", (event: MessageEvent<{ pluginMessage?: ToWind
 });
 
 ui.show("empty");
+send({ type: "hello" });

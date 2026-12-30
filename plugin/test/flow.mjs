@@ -66,6 +66,13 @@ async function picture(name, ms = 900) {
 }
 const pick = (page) => click(`#pageList input[value="${page}"]`);
 const frames = () => run("figma.currentPage.children.map((f) => [f.name, f.x, f.y, f.width])");
+// Figma answers later than the window, so the test waits for what the window should say.
+async function says(id, pattern) {
+  for (let i = 0; i < 100 && !pattern.test(await text(id)); i += 1) await wait(50);
+  assert.match(await text(id), pattern);
+}
+const chosenWidths = () => run(`[...document.querySelectorAll('[data-w][aria-pressed="true"]')].map((b) => b.dataset.w)`);
+const hint = () => run('getComputedStyle(document.getElementById("hint")).opacity');
 const rows = () => run(`[...document.querySelectorAll("#frames li")].map((li) => li.querySelector("b").firstChild.data + " " + li.querySelector("i").textContent + " " + li.querySelector("span").textContent)`);
 
 try {
@@ -80,6 +87,11 @@ try {
   await click("#go"); await until(/done|error/);
   assert.match(await text("facts"), /^47 layers\. Matches your page within 2 px\.$/);
   await picture("done", 2500);
+  await wait(1200);
+  assert.equal(await hint(), "1");
+  for (const [type, x] of [["mousePressed", 190], ["mouseMoved", 230], ["mouseReleased", 230]]) await call("Input.dispatchMouseEvent", { type, x, y: 170, button: "left", buttons: 1, clickCount: 1 });
+  await wait(400);
+  assert.equal(await hint(), "0"); assert.equal(await run("getSelection().type"), "None"); // A drag turns the view and selects nothing.
   await click("#again"); await until(/working/); await until(/done|error/);
   assert.match(await text("facts"), /^Updated\. 47 layers/);
   assert.equal((await frames()).length, 1);
@@ -88,8 +100,7 @@ try {
   await click("#other"); await until(/ready/);
   await pick("account.html"); await click('[data-w="768"]'); await click('[data-w="390"]');
   assert.equal(await text("go"), "Import 6 frames");
-  await wait(100);
-  assert.match(await text("old"), /^Updates 1, adds 5/);
+  await says("old", /^Updates 1, adds 5/);
   await click("#pageBox summary"); await picture("pages"); await click("#pageBox summary");
   await picture("six");
   await click("#go"); await until(/working/); await picture("working", 250); await until(/list|error/);
@@ -109,8 +120,8 @@ try {
   assert.deepEqual(await frames(), table);
 
   // The window says that it updates, and offers another way.
-  await click("#other"); await until(/ready/); await wait(150);
-  assert.equal(await text("go"), "Update 6 frames");
+  await click("#other"); await until(/ready/); 
+  await says("go", /^Update 6 frames$/);
   await picture("update");
   await click("#old button");
   assert.equal(await text("go"), "Import 6 frames");
@@ -142,8 +153,7 @@ try {
   await click("#other"); await until(/ready/);
   await click('[data-w="768"]'); await click('[data-w="1440"]');
   await pick("away.html"); await pick("index.html");
-  await wait(100);
-  assert.equal(await text("go"), "Import 2 frames");
+  assert.equal(await text("go"), "Import 2 frames"); // Figma can still be busy here.
   await click("#go"); await until(/working/); await until(/list|error/, 26000);
   assert.deepEqual((await rows()).map((r) => r.split(". ")[0]), ["account.html 390 Updated", "away.html 390 Not imported"]);
   await picture("one failed");
@@ -158,6 +168,26 @@ try {
   assert.match(await text("widthHint"), /200 to 4000/);
   await picture("wrong");
   assert.equal(await run("ends"), 9);
+
+  // The next start of the plugin chooses the widths of the last import.
+  await call("Page.reload");
+  await wait(1000);
+  await until(/empty/);
+  await choose(site);
+  assert.deepEqual(await chosenWidths(), ["390"]);
+
+  // Links between the pages become prototype links, and an update brings no question.
+  await choose(resolve("../testdata/pages/links"));
+  await click("#allPages");
+  assert.equal(await text("go"), "Import 3 frames");
+  const goals = () => run(`(() => { const all = figma.currentPage.children, visit = (n) => [...n.reactions.map((r) => n.name + " > " + all.find((f) => f.id === r.actions[0].destinationId).name), ...n.children.flatMap(visit)]; return all.flatMap(visit); })()`);
+  for (const again of [false, true]) {
+    await click(again ? "#again" : "#go"); await until(/working/); await until(/list|error/);
+    assert.deepEqual(await goals(), ["Menu > Menu", "card > Shop", "Back to the start > Links", "Menu > Menu"]);
+  }
+  assert.deepEqual(await run(`[...document.querySelectorAll("#frames summary")].map((s) => s.textContent).filter((s) => s.includes("link"))`), ["1 link leads to a page that is not in Figma", "1 link in a text left out"]);
+  assert.equal((await rows()).filter((r) => r.includes("Updated.")).length, 3);
+  await picture("links");
   assert.deepEqual(errors, []);
   console.log("ok   the whole flow");
 } catch (error) {

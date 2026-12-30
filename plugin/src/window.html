@@ -63,11 +63,13 @@ button{cursor:pointer;border:0;background:none}
 .dragging #folder-input{pointer-events:auto}
 
 /* Stage */
-#stage{position:absolute;left:0;top:0;width:380px;height:292px;perspective:1300px;visibility:hidden;opacity:0;transition:opacity .2s,visibility 0s .2s}
+#stage{position:absolute;left:0;top:0;width:380px;height:292px;user-select:none;perspective:1300px;visibility:hidden;opacity:0;transition:opacity .2s,visibility 0s .2s}
 .working #stage,.done #stage{visibility:visible;opacity:1;transition:opacity .28s}
 .done #stage{cursor:grab;touch-action:none}
 .done #stage.flat{cursor:default}
 .done #stage:not(.flat):active{cursor:grabbing}
+#hint{position:absolute;right:16px;top:12px;line-height:36px;color:var(--quiet);transition:opacity .25s}
+.flat #hint,.turned #hint{opacity:0}
 #scene{position:absolute;left:0;top:0;transform-style:preserve-3d;transform-origin:0 0}
 .sheet{position:absolute;left:0;top:0}
 .sheet>div{position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0}
@@ -176,7 +178,7 @@ select.well option{background:#191919;color:#f2f2f2}
 
 /* Working: the window is a measuring glass */
 .steps{position:absolute;left:0;right:0;top:290px;bottom:0;list-style:none;display:flex;flex-direction:column-reverse}
-.steps li{flex:1;position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font:500 17px/1 var(--head);color:var(--quiet);transition:color .25s}
+.steps li{flex:1;position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font:500 17px/1 var(--head);color:#dcdcdc;transition:color .25s}
 .steps li::before{content:"";position:absolute;right:0;top:0;width:18px;height:2px;border-radius:1px 0 0 1px;background:var(--text);opacity:.6}
 .steps li.past,.steps li.now{color:#fff}
 .steps li>span:first-child{transform-origin:0 50%;transition:transform .3s var(--out)}
@@ -210,7 +212,7 @@ select.well option{background:#191919;color:#f2f2f2}
 <canvas id="liquid" aria-hidden="true"></canvas>
 
 <!-- The page runs in #page-frame. This element never moves in the document. -->
-<div id="stage" aria-hidden="true"><div id="scene"><div class="sheet" id="base"><div><iframe id="page-frame" sandbox="allow-scripts allow-forms" title="Page" tabindex="-1" scrolling="no"></iframe></div></div></div></div>
+<div id="stage" aria-hidden="true"><div id="scene"><div class="sheet" id="base"><div><iframe id="page-frame" sandbox="allow-scripts allow-forms" title="Page" tabindex="-1" scrolling="no"></iframe></div></div></div><span id="hint">Drag to turn</span></div>
 
 <main>
   <button class="soft" id="back" type="button" aria-label="Back" title="Back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.500 8h-11M7 3.500 2.500 8 7 12.500"/></svg><span id="backText" hidden>Stop</span></button>
@@ -276,6 +278,7 @@ select.well option{background:#191919;color:#f2f2f2}
      drop gets the files. A dropped folder goes to the field #folder-input. import and choice get {pages, widths, asNew}.
      page gets the page to preview, and select gets the `node` of a frame in the list.
    A frame in the list is {page, width, node, text, bad, notes}. It cannot be clicked without `node`.
+   ui.setWidths(widths)  chooses the widths before the first page is there.
    ui.found(n)  says how many of the chosen frames are already in Figma.
    ui.ask(lines)  asks before frames are replaced: "copies", "replace" or "".
    ui.frame  the iframe for the page. Set srcdoc or src on it, never move it.
@@ -451,7 +454,7 @@ function setPages(next) {
 function look(p) { if (p && p !== shown) { shown = p; call('page', p) } }
 function setAll(yes) { chosen = new Set(yes ? pages : []); for (const box of $('pageList').querySelectorAll('input')) box.checked = yes; count(); look(picked()[0]) }
 /* What the import does with frames that are already in Figma. */
-let asNew = false, old = 0
+let asNew = false, old = 0, counted = 0
 const choice = () => ({pages: picked(), widths: allWidths(), asNew})
 function found(existing) {
   const n = picked().length * allWidths().length, all = existing === n, spot = $('old'); old = existing
@@ -469,8 +472,16 @@ function count() {
   text('widthHint', why); $('width').setAttribute('aria-invalid', String(wrong))
   for (const b of document.querySelectorAll('[data-w]')) b.setAttribute('aria-pressed', String(widths.has(+b.dataset.w)))
   $('go').setAttribute('aria-disabled', String(state === 'ready' && why !== ''))
+  // Figma can be busy for a while, so a new number does not wait for its answer.
+  if (!why && n !== counted) { $('old').replaceChildren(); label(n, false) }
+  counted = why ? 0 : n
   if (!why) call('choice', choice()); else found(0)
   return !why
+}
+/* The widths of the last import. A width without a button of its own goes into the field. */
+function setWidths(list) {
+  const own = [...document.querySelectorAll('[data-w]')].map(b => +b.dataset.w), rest = list.find(w => !own.includes(w))
+  widths = new Set(list.filter(w => own.includes(w))); $('width').value = rest ?? ''; focus = allWidths()[0] ?? focus
 }
 function setPlan() {
   const w = focus
@@ -590,7 +601,7 @@ document.documentElement.addEventListener('pointerleave', () => { go('swell', 0)
 for (const b of document.querySelectorAll('.pour')) { b.onpointerdown = () => go('press', 1); b.onpointerup = b.onpointerleave = b.onpointercancel = () => go('press', 0) }
 let grip = null
 $('stage').onpointerdown = e => { if (open && state === 'done') { grip = [e.clientX, e.clientY, S.yaw.to, S.pitch.to]; e.currentTarget.setPointerCapture(e.pointerId) } }
-$('stage').onpointermove = e => { if (grip) { go('yaw', Math.max(-35, Math.min(50, grip[2] - (e.clientX - grip[0]) * .3))); go('pitch', Math.max(-30, Math.min(14, grip[3] - (e.clientY - grip[1]) * .22))) } }
+$('stage').onpointermove = e => { if (grip) { go('yaw', Math.max(-35, Math.min(50, grip[2] - (e.clientX - grip[0]) * .3))); go('pitch', Math.max(-30, Math.min(14, grip[3] - (e.clientY - grip[1]) * .22))); e.currentTarget.classList.add('turned') } }
 $('stage').onpointerup = $('stage').onpointercancel = () => grip = null
 $('turn').onclick = () => { clearTimeout(timer); separate(!open) }
 const fade = () => { const l = $('noteList'); l.classList.toggle('more', l.scrollHeight - l.scrollTop - l.clientHeight > 4) }
@@ -632,7 +643,7 @@ addEventListener('drop', e => {
 /* The last result is still in the window, so a cancelled drag goes back to it. */
 let kept = {}
 const leave = () => show(before, kept)
-return {show: (s, d = {}) => { if (s !== 'dragging') kept = d; show(s, d) }, on: o => Object.assign(calls, o), frame, preview, ask, found, idle: () => { hint = ''; if (!$('about').children.length) $('about').textContent = '' }, view: () => ({w: page.w, h: page.h})}
+return {show: (s, d = {}) => { if (s !== 'dragging') kept = d; show(s, d) }, on: o => Object.assign(calls, o), frame, preview, ask, found, setWidths, idle: () => { hint = ''; if (!$('about').children.length) $('about').textContent = '' }, view: () => ({w: page.w, h: page.h})}
 })()
 </script>
 

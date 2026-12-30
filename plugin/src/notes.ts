@@ -9,6 +9,8 @@ const KINDS: Kind[] = [
   { match: /^image could not be read: (.*)$/s, one: "picture could not be loaded", many: "pictures could not be loaded", help: "Their website does not share them." },
   { match: /^a script of the page stopped: (.*)$/s, one: "script on your page stopped", many: "scripts on your page stopped", help: "Content that it adds can be missing." },
   { match: /^font (.*) is not installed, Inter is used$/s, one: "font replaced with Inter", many: "fonts replaced with Inter", help: "Install the font to use it in Figma." },
+  { match: /^link without a frame: (.*)$/s, one: "link leads to a page that is not in Figma", many: "links lead to pages that are not in Figma", help: "Import these pages, and then update this one." },
+  { match: /^link in a sentence: (.*)$/s, one: "link in a text left out", many: "links in a text left out", help: "Figma links a whole layer, not single words." },
   { match: /^(.*?): (?:uses exact positions, because .*|CSS grid uses exact positions)$/s, one: "part keeps fixed positions", many: "parts keep fixed positions", help: "Same look, but without auto layout." },
   { match: /^(.*)$/s, one: "detail left out", many: "details left out", help: "Figma shows these in another way, or not at all." },
 ];

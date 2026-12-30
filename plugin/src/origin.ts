@@ -7,6 +7,7 @@ export type Origin = Source & { title: string; name: string; print: string };
 export type Outer = FrameNode | ComponentNode;
 
 const KEY = "origin"; // Figma shows this data only to this plugin.
+const LINK = "link"; // The frame that a layer leads to, if the plugin made the link.
 
 export function writeOrigin(frame: Outer, { folder, page, width }: Source, title: string, name = frame.name) {
   const origin: Origin = { folder, page, width, title, name, print: fingerprint(frame) };
@@ -42,6 +43,26 @@ const WORDS = [
 ] as const;
 const PIXELS = new Set(["x", "y", "width", "height"]);
 
+// The browser types have a `Navigation` too, and TypeScript takes that one.
+const NAVIGATE = "NAVIGATE" as unknown as Navigation;
+
+export async function setLink(layer: SceneNode & ReactionMixin, target: Outer) {
+  await layer.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: target.id, navigation: NAVIGATE, transition: null }] }]);
+  layer.setPluginData(LINK, target.id);
+}
+
+// The links of a layer without the one of the plugin, which comes back with every update. If the owner
+// removed or changed that one, it counts.
+function ownLinks(node: SceneNode, links: readonly Reaction[]): unknown {
+  const target = node.getPluginData(LINK);
+  if (!target) return links;
+  if (links.length !== 1) return ["changed", ...links];
+  const [{ trigger, actions }] = links, action = actions?.length === 1 ? actions[0] : null;
+  const isSame = trigger?.type === "ON_CLICK" && action?.type === "NODE" && action.navigation === NAVIGATE && !action.transition
+    && (action.destinationId === target || action.destinationId === null); // `null` if the target was deleted.
+  return isSame ? [] : links;
+}
+
 // A short number for everything that a person would see as a change. For the outer frame, `LAYER` does
 // not count: an update keeps its place, its links and its name.
 export function fingerprint(frame: Outer): string {
@@ -56,6 +77,7 @@ export function fingerprint(frame: Outer): string {
     for (const key of isOuter ? CONTENT : [...LAYER, ...CONTENT]) {
       let value: unknown;
       try { value = (node as unknown as Record<string, unknown>)[key]; } catch { /* Not every layer has every property. */ }
+      if (key === "reactions" && Array.isArray(value)) value = ownLinks(node, value);
       add(PIXELS.has(key) ? Math.round(value as number) : value);
     }
     if (node.type === "TEXT") add(node.getStyledTextSegments([...WORDS]));

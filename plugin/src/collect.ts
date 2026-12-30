@@ -108,7 +108,8 @@ export const needsLocalModules = (script: string) => /(?:\bfrom|\bimport)\s*\(?\
 // The same JavaScript, in a form that cannot end the <script> element or hide its end.
 const insideHtml = (script: string) => script.replace(/<(\/script|script|!--)/gi, "\\x3C$1");
 
-export async function collectPage(chosen: Chosen[], page: string, prelude: string, measuring: string): Promise<{ html: string; warnings: string[]; missing: string[] }> {
+// `folder` is where the links of the page start, or `null` if they lead to another website.
+export async function collectPage(chosen: Chosen[], page: string, prelude: string, measuring: string): Promise<{ html: string; warnings: string[]; missing: string[]; folder: string | null }> {
   const files = new Files(chosen), warnings: string[] = [];
   let folder = folderOf(page);
   const text = await files.text(page);
@@ -183,5 +184,5 @@ export async function collectPage(chosen: Chosen[], page: string, prelude: strin
   measure.textContent = measuring;
   doc.body.append(measure);
   const type = doc.doctype ? "<!doctype html>" : ""; // Without it, the browser uses the old layout rules.
-  return { html: type + doc.documentElement.outerHTML, missing: files.missing, warnings: [...warnings, ...files.missing.map((path) => `missing file: ${path}`)] };
+  return { folder: isRemote ? null : folder, html: type + doc.documentElement.outerHTML, missing: files.missing, warnings: [...warnings, ...files.missing.map((path) => `missing file: ${path}`)] };
 }

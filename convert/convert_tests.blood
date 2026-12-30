@@ -151,3 +151,23 @@ test "an invisible element is a warning" {
     ghost.css.opacity = "0"
     assert convert(page([ghost]))?.warnings == ["div: is invisible (opacity 0)"]
 }
+
+test "a link goes to the layer that stays when its wrapper is removed" {
+    let rect = w2f.format.Rect { x: 50.0, y: 60.0, w: 100.0, h: 40.0 }
+    let bare = w2f.format.Element { tag: "a", rect, link: "menu.html", children: [filled("button", rect, [])] }
+    let own = w2f.format.Element { link: "about.html", ..filled("a", w2f.format.Rect { x: 50.0, y: 160.0, w: 100.0, h: 40.0 }, []) }
+    let layers = convert(page([bare, own]))?
+    assert layers.root.children[0].name == "button"
+    assert layers.root.children[0].link == "menu.html"
+    assert layers.root.children[1].link == "about.html"
+}
+
+test "a text is a link only if all its words are" {
+    let linked = w2f.format.TextRun { link: "menu.html", ..run("the menu", "400") }
+    let whole = text(0.0, 0.0, 90.0, [linked.clone(), run(" ", "400"), w2f.format.TextRun { link: "menu.html", ..run("now", "700") }], 1)
+    let part = text(0.0, 100.0, 90.0, [run("See ", "400"), linked], 1)
+    let layers = convert(page([whole, part]))?
+    assert layers.root.children[0].link == "menu.html"
+    assert layers.root.children[1].link == ""
+    assert layers.root.children[1].text[1].link == "menu.html"
+}

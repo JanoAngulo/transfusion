@@ -37,6 +37,7 @@
     "text_align": "left",
     "image_fit": "fill",
     "svg": "",
+    "link": "",
     "children": [
       {
         "kind": "frame",
@@ -102,6 +103,7 @@
         "text_align": "left",
         "image_fit": "fill",
         "svg": "",
+        "link": "",
         "children": [
           {
             "kind": "text",
@@ -136,7 +138,8 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               },
               {
                 "text": "faster websites",
@@ -178,7 +181,8 @@
                     "angle": 90.0,
                     "image": ""
                   }
-                ]
+                ],
+                "link": ""
               },
               {
                 "text": " today",
@@ -195,12 +199,14 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               }
             ],
             "text_align": "left",
             "image_fit": "fill",
             "svg": "",
+            "link": "",
             "children": []
           }
         ]
@@ -239,6 +245,7 @@
         "text_align": "left",
         "image_fit": "fill",
         "svg": "",
+        "link": "",
         "children": [
           {
             "kind": "text",
@@ -273,7 +280,8 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               },
               {
                 "text": "npm install",
@@ -290,7 +298,8 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               },
               {
                 "text": " to start, and then open the folder in your editor to see every page of the project in one place.",
@@ -307,12 +316,14 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               }
             ],
             "text_align": "left",
             "image_fit": "fill",
             "svg": "",
+            "link": "",
             "children": []
           }
         ]
@@ -350,12 +361,14 @@
               "a": 1.0
             },
             "decoration": "none",
-            "gradient": []
+            "gradient": [],
+            "link": ""
           }
         ],
         "text_align": "left",
         "image_fit": "fill",
         "svg": "",
+        "link": "",
         "children": []
       },
       {
@@ -408,6 +421,7 @@
         "text_align": "left",
         "image_fit": "fill",
         "svg": "",
+        "link": "",
         "children": [
           {
             "kind": "image",
@@ -436,6 +450,7 @@
             "text_align": "left",
             "image_fit": "stretch",
             "svg": "",
+            "link": "",
             "children": []
           },
           {
@@ -493,6 +508,7 @@
             "text_align": "left",
             "image_fit": "fill",
             "svg": "",
+            "link": "",
             "children": [
               {
                 "kind": "text",
@@ -527,12 +543,14 @@
                       "a": 1.0
                     },
                     "decoration": "none",
-                    "gradient": []
+                    "gradient": [],
+                    "link": ""
                   }
                 ],
                 "text_align": "left",
                 "image_fit": "fill",
                 "svg": "",
+                "link": "",
                 "children": []
               }
             ]
@@ -589,6 +607,7 @@
         "text_align": "left",
         "image_fit": "fill",
         "svg": "",
+        "link": "",
         "children": [
           {
             "kind": "text",
@@ -623,12 +642,14 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               }
             ],
             "text_align": "left",
             "image_fit": "fill",
             "svg": "",
+            "link": "",
             "children": []
           },
           {
@@ -664,12 +685,14 @@
                   "a": 1.0
                 },
                 "decoration": "none",
-                "gradient": []
+                "gradient": [],
+                "link": ""
               }
             ],
             "text_align": "left",
             "image_fit": "fill",
             "svg": "",
+            "link": "",
             "children": []
           }
         ]

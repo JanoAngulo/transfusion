@@ -67,6 +67,8 @@ pub struct TextCss {
 pub struct TextRun {
     pub text: str
     pub css: TextCss = TextCss {}
+    /// The address of a link around this text and inside its element, as it is in the page.
+    pub link: str = ""
 }
 
 /// One element of the page. Text is always in a child element with the tag `#text`.
@@ -85,6 +87,8 @@ pub struct Element {
     /// `checkbox`, `radio`, `select`, or empty.
     pub control: str = ""
     pub checked: bool = false
+    /// The address of an `<a>` element, as it is in the page.
+    pub link: str = ""
     pub text: Vec<TextRun> = []
     pub line_count: u64 = 0
     pub children: Vec<Element> = []

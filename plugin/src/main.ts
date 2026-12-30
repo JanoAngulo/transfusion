@@ -1,5 +1,5 @@
-import type { ToMain, ToWindow } from "./messages.ts";
-import { countExisting, Session } from "./session.ts";
+import { usableWidths, type ToMain, type ToWindow } from "./messages.ts";
+import { countExisting, Session, type Left } from "./session.ts";
 
 const send = (message: ToWindow) => figma.ui.postMessage(message);
 const sessions = new Map<number, Session>();
@@ -8,7 +8,12 @@ figma.showUI(__html__, { width: 380, height: 560, title: "Transfusion" });
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const WIDTHS = "widths";
+
 async function handle(message: ToMain) {
+  // Without the storage, only the last widths are lost. The import must still work.
+  if (message.type === "hello") send({ type: "remembered", widths: usableWidths(await figma.clientStorage.getAsync(WIDTHS).catch(() => [])) });
+  if (message.type === "remember") await figma.clientStorage.setAsync(WIDTHS, message.widths).catch(() => {});
   if (message.type === "look") send({ type: "found", id: message.id, existing: countExisting(figma, message.folder, message.jobs) });
   if (message.type === "check") {
     try {
@@ -32,11 +37,13 @@ async function handle(message: ToMain) {
     }
   }
   if (message.type === "end") {
+    let left: Left[] = [];
     try {
-      sessions.get(message.id)?.end();
+      left = (await sessions.get(message.id)?.end()) ?? [];
     } finally {
       sessions.delete(message.id);
       figma.commitUndo(); // Only here, so that Ctrl+Z takes back the whole import.
+      send({ type: "ended", id: message.id, left }); // Also after an error, because the window waits for it.
     }
   }
   if (message.type === "select") {

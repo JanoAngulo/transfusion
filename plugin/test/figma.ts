@@ -1,6 +1,6 @@
 // Plays Figma for the window: the real import code, with the stand-in for the canvas.
 import { fakeFigma } from "../src/fake.ts";
-import type { ToMain } from "../src/messages.ts";
+import { usableWidths, type ToMain } from "../src/messages.ts";
 import { countExisting, Session } from "../src/session.ts";
 
 const api = fakeFigma(["Inter Regular", "Inter Bold", "Segoe UI Regular", "Segoe UI Bold", "Segoe UI Semibold"]);
@@ -10,6 +10,8 @@ let queue = Promise.resolve();
 const reply = (message: unknown) => window.postMessage({ pluginMessage: message }, "*");
 
 async function handle(message: ToMain) {
+  if (message.type === "hello") reply({ type: "remembered", widths: usableWidths(JSON.parse(sessionStorage.getItem("widths") ?? "[]")) });
+  if (message.type === "remember") sessionStorage.setItem("widths", JSON.stringify(message.widths));
   if (message.type === "look") reply({ type: "found", id: message.id, existing: countExisting(api, message.folder, message.jobs) });
   if (message.type === "check") {
     const session = new Session(api, message.folder, message.jobs);
@@ -22,7 +24,7 @@ async function handle(message: ToMain) {
     const { frame, count, warnings, updated, isLate } = await sessions.get(message.id)!.build(message.job, message.layers);
     reply({ type: "built", id: message.id, job: message.job, node: frame.id, name: frame.name, count, updated, isLate, error: "", warnings, shift: { pixels: 2, layer: "nav" } });
   }
-  if (message.type === "end") { sessions.get(message.id)?.end(); test.ends += 1; }
+  if (message.type === "end") { const left = (await sessions.get(message.id)?.end()) ?? []; test.ends += 1; reply({ type: "ended", id: message.id, left }); }
   if (message.type === "select") test.selected.push(message.node);
 }
-window.addEventListener("message", ({ data }) => { if (data.pluginMessage && !["built", "checked", "found"].includes(data.pluginMessage.type)) queue = queue.then(() => handle(data.pluginMessage)); });
+window.addEventListener("message", ({ data }) => { if (data.pluginMessage && !["built", "checked", "ended", "found", "remembered"].includes(data.pluginMessage.type)) queue = queue.then(() => handle(data.pluginMessage)); });

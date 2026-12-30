@@ -134,6 +134,12 @@ function sizeIsSet(element, side) {
   return Math.abs(before - after) > 0.5;
 }
 
+// The address of a link that leaves the page. A link to a place on the same page starts with "#".
+function linkOf(element) {
+  const address = element.tagName === 'A' && !element.hasAttribute('download') ? (element.getAttribute('href') || '').trim() : '';
+  return address.startsWith('#') ? '' : address;
+}
+
 // ---- Text --------------------------------------------------------------------------------
 
 function changeCase(text, how) {
@@ -205,9 +211,10 @@ function textGroup(nodes, parent) {
     const last = runs.length ? runs[runs.length - 1].text : '\n';
     if (/[ \n]$/.test(last) && !/^pre/.test(cs.whiteSpace)) text = text.replace(/^ /, '');
     if (!text) return;
-    const run = { text: changeCase(text, cs.textTransform), css: textCss(cs, decorationOf(owner, parent), letterGradient(owner)) };
+    const around = owner.closest('a[href]'), link = around && around !== parent && parent.contains(around) ? linkOf(around) : '';
+    const run = { link, text: changeCase(text, cs.textTransform), css: textCss(cs, decorationOf(owner, parent), letterGradient(owner)) };
     const previous = runs[runs.length - 1];
-    if (previous && JSON.stringify(previous.css) === JSON.stringify(run.css)) previous.text += run.text;
+    if (previous && previous.link === link && JSON.stringify(previous.css) === JSON.stringify(run.css)) previous.text += run.text;
     else runs.push(run);
     const range = doc.createRange();
     // Spaces at the ends are not letters. Their width must not count.
@@ -335,7 +342,7 @@ async function readElement(element) {
   const cs = win.getComputedStyle(element), rect = element.getBoundingClientRect(), tag = element.tagName.toLowerCase();
   if (cs.display === 'none' || /^(script|style|link|meta|template|noscript|head|title)$/.test(tag)) return null;
   const result = {
-    tag, name: nameOf(element), rect: box(rect), css: boxCss(cs), children: [],
+    tag, link: linkOf(element), name: nameOf(element), rect: box(rect), css: boxCss(cs), children: [],
     width_set: sizeIsSet(element, 'width'), height_set: sizeIsSet(element, 'height'),
   };
   if (tag === 'svg') result.svg = svgText(element, rect);

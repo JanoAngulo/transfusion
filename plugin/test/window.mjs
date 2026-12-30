@@ -10,7 +10,7 @@ import { windowHtml } from "../build.mjs";
 
 const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const PAGES = "../testdata/pages";
-const names = process.argv.slice(2).length ? process.argv.slice(2) : ["landing", "form", "cards", "modern", "local", "tricky"];
+const names = process.argv.slice(2).length ? process.argv.slice(2) : ["landing", "form", "cards", "modern", "local", "tricky", "links"];
 
 async function filesOf(name) {
   const all = await readdir(`${PAGES}/${name}`, { recursive: true, withFileTypes: true });
@@ -83,6 +83,10 @@ for (const name of names) {
       assert.deepEqual([color.r, color.g, color.b].map((c) => Math.round(c * 255)), [1, 2, 3]);
       assert.match(JSON.stringify(layers.root), /<image[^>]*data:image/);
       assert.deepEqual(layers.warnings, ["a script of the page stopped: Uncaught ReferenceError: missingFunction is not defined"]);
+    } else if (name === "links") {
+      const linked = (node) => [...(node.link ? [[node.kind, node.name, node.link]] : []), ...node.children.flatMap(linked)];
+      assert.deepEqual(linked(layers.root), [["text", "Menu", "menu.html"], ["frame", "card", "shop/index.html"], ["text", "About us", "about.html"]]);
+      assert.deepEqual(layers.warnings, ["link in a sentence: “the menu” to menu.html"]);
     } else if (name === "tailwind") {
       assert.match(JSON.stringify(layers.root), /Poppins/);
       assert.ok(layers.root.children[0].shadows.length + layers.root.children[0].children.length);
