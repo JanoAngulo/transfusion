@@ -64,6 +64,10 @@ npm run test:window       # imports the test pages in a hidden Edge window
 npm run test:flow         # uses the real plugin window: choose, import, update, stop
 ```
 
-`plugin/converter.wasm` contains parts of the Blood standard library, under the MIT license. The fonts in `plugin/fonts` are Gabarito and Instrument Sans, both under the SIL Open Font License.
-
 Want to learn Blood from this code? Start with [the reading guide](docs/reading-guide.md).
+
+## License
+
+Transfusion is under the [MIT license](LICENSE).
+
+`plugin/converter.wasm` contains parts of the Blood standard library, under the MIT license. The fonts in `plugin/fonts` are Gabarito and Instrument Sans, both under the SIL Open Font License.
