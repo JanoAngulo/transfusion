@@ -99,6 +99,11 @@ for (const name of names) {
       assert.deepEqual(find("Buy").hover[0].children[0].text[0].color, { r: 1, g: 1, b: 0, a: 1 });
       assert.deepEqual(fill(find("Tail").hover[0]), [204, 0, 0]);
       assert.deepEqual([find("Grow").w, find("Grow").h], [find("Grow").hover[0].w, find("Grow").hover[0].h]);
+      // What `::before` and `::after` show follows the mouse too, and the default look stays.
+      const colors = (n) => n.children.flatMap((c) => c.text.map(({ text, color }) => [text, Math.round(color.r * 255)]));
+      assert.deepEqual([colors(find("Next")), colors(find("Next").hover[0])], [[["Next>", 17]], [["Next>", 255]]]);
+      const bar = (n) => { const b = n.children.find((c) => c.name === "before"); return [Math.round(b.w / n.w * 100), fill(b)]; };
+      assert.deepEqual([bar(find("Line")), bar(find("Line").hover[0])], [[50, [0, 170, 85]], [100, [204, 0, 0]]]);
       for (const words of ["Lift", "Still", "Bread"]) assert.deepEqual(find(words).hover, [], words);
       assert.ok(all.filter((n) => n.kind === "text" && n.name === "Text link").every((n) => !n.hover.length));
       assert.deepEqual(layers.warnings.map((w) => w.replace(/matrix.*/, "")), ["grow: left out transform: ", "lift: left out transform: "]);

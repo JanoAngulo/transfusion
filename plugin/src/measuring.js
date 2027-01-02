@@ -306,6 +306,44 @@ function listMarker(item, cs) {
 
 // ---- Page --------------------------------------------------------------------------------
 
+const stands = []; // The elements that take the place of ::before and ::after: { copy, element, which }.
+
+// Gives the copy the text and the style that the browser has now for ::before or ::after.
+function dress({ copy, element, which }) {
+  const cs = win.getComputedStyle(element, '::' + which);
+  const match = /^"((?:[^"\\]|\\.)*)"$/.exec(cs.content);
+  if (!match || cs.display === 'none') return false;
+  const auto = cs.display === 'inline';
+  for (const name of cs) {
+    if (auto && /^(width|height|inline-size|block-size|perspective-origin|transform-origin)$/.test(name)) continue;
+    copy.style.setProperty(name, cs.getPropertyValue(name));
+  }
+  copy.textContent = match[1].replace(/\\(.)/g, '$1');
+  return true;
+}
+
+// Shows the copies in a button as they are under the mouse. Returns what brings the old ones back.
+function dressForHover(button) {
+  const inside = stands.filter(({ element }) => button.contains(element));
+  const before = inside.map(({ copy }) => [copy, copy.getAttribute('style'), copy.textContent]);
+  // The real ones have a size only while they are there, and the copies are not.
+  for (const { copy, element, which } of inside) {
+    copy.setAttribute('style', 'display:none');
+    element.removeAttribute('data-w2f-' + which);
+  }
+  const shown = inside.map((stand) => {
+    const fresh = { ...stand, copy: doc.createElement('span') };
+    return dress(fresh) ? fresh.copy : null;
+  });
+  inside.forEach(({ copy, element, which }, i) => {
+    element.setAttribute('data-w2f-' + which, '');
+    if (!shown[i]) return;
+    copy.setAttribute('style', shown[i].getAttribute('style'));
+    copy.textContent = shown[i].textContent;
+  });
+  return () => { for (const [copy, style, text] of before) { copy.setAttribute('style', style); copy.textContent = text; } };
+}
+
 // Text from ::before and ::after cannot be measured, so a real element takes its place.
 function replacePseudo() {
   const rule = doc.createElement('style');
@@ -315,16 +353,9 @@ function replacePseudo() {
   for (const element of [...doc.body.querySelectorAll('*')]) {
     if (!element.style || /^(svg|input|select|textarea|br|img)$/i.test(element.tagName) || element.closest('svg')) continue;
     for (const which of ['before', 'after']) {
-      const cs = win.getComputedStyle(element, '::' + which);
-      const match = /^"((?:[^"\\]|\\.)*)"$/.exec(cs.content);
-      if (!match || cs.display === 'none') continue;
-      const copy = doc.createElement('span');
-      const auto = cs.display === 'inline';
-      for (const name of cs) {
-        if (auto && /^(width|height|inline-size|block-size|perspective-origin|transform-origin)$/.test(name)) continue;
-        copy.style.setProperty(name, cs.getPropertyValue(name));
-      }
-      copy.textContent = match[1].replace(/\\(.)/g, '$1');
+      const copy = doc.createElement('span'), stand = { copy, element, which };
+      if (!dress(stand)) continue;
+      stands.push(stand);
       copy.dataset.name = which;
       element.setAttribute('data-w2f-' + which, '');
       if (which === 'before') element.prepend(copy); else element.append(copy);
@@ -395,12 +426,14 @@ async function hoverOf(element, captured) {
   // A larger or moved button would give wrong sizes.
   MOVES.forEach((name, i) => element.style.setProperty(name, normal[i], 'important'));
   withHover = false;
+  const undress = dressForHover(element);
   try {
     const look = await readElement(element);
     if (look) look.css.unsupported.push(...left);
     return look && JSON.stringify(look) !== JSON.stringify(captured) ? look : null;
   } finally {
     withHover = true;
+    undress();
     element.removeAttribute('data-w2f-hover');
     if (before === null) element.removeAttribute('style'); else element.setAttribute('style', before);
   }

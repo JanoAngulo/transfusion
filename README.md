@@ -60,7 +60,7 @@ If the CSS of a button changes, the next import changes its component, also in f
 - Pictures and data that a script loads from the folder while the page runs are missing. Pictures in the HTML and in the styles work, but not parts of a drawing from another file (`<use href="icons.svg#name">`).
 - CSS grid sections and wrapped flex rows keep exact positions instead of auto layout.
 - Filters, blend modes and animations are left out, with a warning.
-- Hover states: only buttons, and links that look like one, with CSS `:hover`. Effects by a script, on `::before` and `::after`, or from a card around the button are left out, and so are animation times.
+- Hover states: only buttons, and links that look like one, with CSS `:hover`. Effects by a script, from a card around the button, or with a `::before` or `::after` that is there only under the mouse are left out, and so are animation times.
 - For a small screen, import the page again with another width.
 - Pictures from other websites arrive only if that website lets other pages read them.
 

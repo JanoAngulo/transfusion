@@ -11,7 +11,14 @@ button{font:inherit;border:0}
 .grow:hover{transform:scale(1.1);background:#ddd}
 .lift{padding:8px 16px;background:#eef}
 .lift:hover{transform:translateY(-2px)}
+.arrow{padding:8px 16px;background:#eef;color:#111}
+.arrow::after{content:">";margin-left:8px}
+.arrow:hover{background:#115;color:#fff}
+.badge{position:relative;padding:8px 16px;background:#efe}
+.badge::before{content:"";position:absolute;left:0;bottom:0;width:50%;height:2px;background:#0a5}
+.badge:hover::before{width:100%;background:#c00}
 .still{padding:8px 16px;background:#fee}
+.still::after{content:"";display:inline-block;width:25%;height:4px;margin-left:8px;background:#c00}
 .plain:hover{color:#c00}
 .card{display:block;width:240px;padding:16px;background:#f4f4f4;color:#111}
 .card:hover{background:#e0e0e0}
@@ -24,6 +31,8 @@ h3,p{margin:0}
 <button class="hover:bg-red">Tail</button>
 <button class="grow">Grow</button>
 <button class="lift">Lift</button>
+<button class="arrow">Next</button>
+<button class="badge">Line</button>
 <button class="still">Still</button>
 <a class="plain" href="menu.html">Text link</a>
 <a class="card" href="menu.html"><h3>Bread</h3><p>Fresh every day</p></a>

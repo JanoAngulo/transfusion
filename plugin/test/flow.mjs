@@ -223,8 +223,8 @@ try {
   await click("#hover"); await picture("hover");
   await click("#go"); await until(/working/); await until(/done|list|error/);
   const groups = await kinds("COMPONENT_SET");
-  assert.deepEqual(groups, ["btn", "hover:bg-red", "grow"]);
-  assert.deepEqual(await kinds("INSTANCE"), ["btn", "btn", "btn", "hover:bg-red", "grow"]);
+  assert.deepEqual(groups, ["btn", "hover:bg-red", "grow", "arrow", "badge"]);
+  assert.deepEqual(await kinds("INSTANCE"), ["btn", "btn", "btn", "hover:bg-red", "grow", "arrow", "badge"]);
   await click("#again"); await until(/working/); await until(/done|list|error/); // No question.
   assert.deepEqual(await kinds("COMPONENT_SET"), groups);
   await run('figma.currentPage.children.find((n) => n.name === "Components").children[0].children[0].fills = []');
