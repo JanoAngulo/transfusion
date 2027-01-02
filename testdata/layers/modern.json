@@ -207,9 +207,13 @@
             "image_fit": "fill",
             "svg": "",
             "link": "",
-            "children": []
+            "children": [],
+            "hover": [],
+            "source": ""
           }
-        ]
+        ],
+        "hover": [],
+        "source": ""
       },
       {
         "kind": "frame",
@@ -324,9 +328,13 @@
             "image_fit": "fill",
             "svg": "",
             "link": "",
-            "children": []
+            "children": [],
+            "hover": [],
+            "source": ""
           }
-        ]
+        ],
+        "hover": [],
+        "source": ""
       },
       {
         "kind": "text",
@@ -369,7 +377,9 @@
         "image_fit": "fill",
         "svg": "",
         "link": "",
-        "children": []
+        "children": [],
+        "hover": [],
+        "source": ""
       },
       {
         "kind": "frame",
@@ -451,7 +461,9 @@
             "image_fit": "stretch",
             "svg": "",
             "link": "",
-            "children": []
+            "children": [],
+            "hover": [],
+            "source": ""
           },
           {
             "kind": "frame",
@@ -551,11 +563,17 @@
                 "image_fit": "fill",
                 "svg": "",
                 "link": "",
-                "children": []
+                "children": [],
+                "hover": [],
+                "source": ""
               }
-            ]
+            ],
+            "hover": [],
+            "source": ""
           }
-        ]
+        ],
+        "hover": [],
+        "source": ""
       },
       {
         "kind": "frame",
@@ -650,7 +668,9 @@
             "image_fit": "fill",
             "svg": "",
             "link": "",
-            "children": []
+            "children": [],
+            "hover": [],
+            "source": ""
           },
           {
             "kind": "text",
@@ -693,11 +713,17 @@
             "image_fit": "fill",
             "svg": "",
             "link": "",
-            "children": []
+            "children": [],
+            "hover": [],
+            "source": ""
           }
-        ]
+        ],
+        "hover": [],
+        "source": ""
       }
-    ]
+    ],
+    "hover": [],
+    "source": ""
   },
   "images": [],
   "colors": [],

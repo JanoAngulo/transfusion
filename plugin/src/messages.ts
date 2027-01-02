@@ -7,9 +7,9 @@ import type { Layers } from "./types.ts";
 // gets its "end", also after a stop. The answer "ended" comes when the links between the pages are there. "hello" asks for the choice of the last import.
 export type ToMain =
   | { type: "hello" }
-  | { type: "remember"; widths: number[]; styles: boolean }
+  | { type: "remember"; widths: number[]; styles: boolean; hover: boolean }
   | { type: "look"; id: number; folder: string; jobs: Job[] }
-  | { type: "check"; id: number; folder: string; jobs: Job[]; styles: boolean }
+  | { type: "check"; id: number; folder: string; jobs: Job[]; styles: boolean; hover: boolean }
   | { type: "begin"; id: number; copies: Copies }
   | { type: "build"; id: number; job: Job; layers: Layers }
   | { type: "end"; id: number }
@@ -21,7 +21,7 @@ export type Built = {
 };
 export type Found = { type: "found"; id: number; existing: number };
 export type Checked = { type: "checked"; id: number; questions: Question[]; styles: string[]; error: string };
-export type Remembered = { type: "remembered"; widths: number[]; styles: boolean };
+export type Remembered = { type: "remembered"; widths: number[]; styles: boolean; hover: boolean };
 export type Ended = { type: "ended"; id: number; left: Left[] };
 export type ToWindow = Built | Checked | Ended | Found | Remembered;
 

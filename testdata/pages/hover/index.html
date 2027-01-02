@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Hover</title>
+<style>
+body{margin:0;padding:24px;font:16px/24px Arial;display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+button{font:inherit;border:0}
+.btn{display:inline-block;padding:12px 24px;border-radius:8px;background:#0a5;color:#fff;text-decoration:none;transition:background .3s}
+.btn:hover{background:#083;color:#ff0}
+@layer utilities{@media (hover:hover){.hover\:bg-red:hover{background:#c00}}}
+.grow{padding:8px 16px;background:#eee}
+.grow:hover{transform:scale(1.1);background:#ddd}
+.lift{padding:8px 16px;background:#eef}
+.lift:hover{transform:translateY(-2px)}
+.still{padding:8px 16px;background:#fee}
+.plain:hover{color:#c00}
+.card{display:block;width:240px;padding:16px;background:#f4f4f4;color:#111}
+.card:hover{background:#e0e0e0}
+h3,p{margin:0}
+</style></head>
+<body>
+<button class="btn">Buy</button>
+<button class="btn">Add to cart</button>
+<a class="btn" href="menu.html">Menu</a>
+<button class="hover:bg-red">Tail</button>
+<button class="grow">Grow</button>
+<button class="lift">Lift</button>
+<button class="still">Still</button>
+<a class="plain" href="menu.html">Text link</a>
+<a class="card" href="menu.html"><h3>Bread</h3><p>Fresh every day</p></a>
+</body>
+</html>

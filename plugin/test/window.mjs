@@ -10,7 +10,7 @@ import { windowHtml } from "../build.mjs";
 
 const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const PAGES = "../testdata/pages";
-const names = process.argv.slice(2).length ? process.argv.slice(2) : ["landing", "form", "cards", "modern", "local", "tricky", "links"];
+const names = process.argv.slice(2).length ? process.argv.slice(2) : ["landing", "form", "cards", "modern", "local", "tricky", "links", "hover"];
 
 async function filesOf(name) {
   const all = await readdir(`${PAGES}/${name}`, { recursive: true, withFileTypes: true });
@@ -25,8 +25,8 @@ const top = `<!doctype html><style>:root { color-scheme: dark }</style><iframe i
   const f = document.getElementById("f"), tell = (path, body) => fetch(path, { method: "POST", body: JSON.stringify(body) });
   onmessage = async ({ data }) => {
     if (!data.ready) await tell("/result", data);
-    const files = await (await fetch("/next")).json();
-    if (files) f.contentWindow.postMessage({ files: files.map((x) => ({ path: x.path, bytes: Uint8Array.from(atob(x.base64), (c) => c.charCodeAt(0)).buffer })) }, "*");
+    const { files, hover } = await (await fetch("/next")).json();
+    if (files) f.contentWindow.postMessage({ hover, files: files.map((x) => ({ path: x.path, bytes: Uint8Array.from(atob(x.base64), (c) => c.charCodeAt(0)).buffer })) }, "*");
   };
   f.src = "/window";
 </script>`;
@@ -43,7 +43,7 @@ const server = http.createServer(async (request, response) => {
   }
   if (request.url === "/next") {
     const name = queue.shift();
-    response.end(JSON.stringify(name ? await filesOf(name) : null));
+    response.end(JSON.stringify({ files: name ? await filesOf(name) : null, hover: name === "hover" }));
     if (!name) finish();
     return;
   }
@@ -88,6 +88,20 @@ for (const name of names) {
       assert.deepEqual(linked(layers.root), [["text", "Menu", "menu.html"], ["frame", "card", "shop/index.html"], ["text", "About us", "about.html"]]);
       assert.deepEqual(layers.colors.map(({ name, color }) => [name, Math.round(color.r * 255)]).sort(), [["--card", 238], ["--ink", 17]]);
       assert.deepEqual(layers.warnings, ["link in a sentence: “the menu” to menu.html"]);
+    } else if (name === "hover") {
+      const all = [], visit = (n) => { all.push(n); n.children.forEach(visit); };
+      visit(layers.root);
+      const find = (words) => all.findLast((n) => n.kind === "frame" && texts(n).join("").startsWith(words));
+      const fill = (n) => { const c = n?.fills[0]?.stops[0].color; return c && [c.r, c.g, c.b].map((p) => Math.round(p * 255)); };
+      for (const words of ["Buy", "Add to cart", "Menu"]) assert.deepEqual([fill(find(words)), fill(find(words).hover[0])], [[0, 170, 85], [0, 136, 51]], words);
+      assert.equal(find("Menu").link, "menu.html");
+      assert.equal(find("Buy").source, "button btn");
+      assert.deepEqual(find("Buy").hover[0].children[0].text[0].color, { r: 1, g: 1, b: 0, a: 1 });
+      assert.deepEqual(fill(find("Tail").hover[0]), [204, 0, 0]);
+      assert.deepEqual([find("Grow").w, find("Grow").h], [find("Grow").hover[0].w, find("Grow").hover[0].h]);
+      for (const words of ["Lift", "Still", "Bread"]) assert.deepEqual(find(words).hover, [], words);
+      assert.ok(all.filter((n) => n.kind === "text" && n.name === "Text link").every((n) => !n.hover.length));
+      assert.deepEqual(layers.warnings.map((w) => w.replace(/matrix.*/, "")), ["grow: left out transform: ", "lift: left out transform: "]);
     } else if (name === "tailwind") {
       assert.match(JSON.stringify(layers.root), /Poppins/);
       assert.ok(layers.root.children[0].shadows.length + layers.root.children[0].children.length);

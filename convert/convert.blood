@@ -40,8 +40,25 @@ priv fn page_element(html: w2f.format.Element) -> w2f.format.Element {
 /// A link stays also when its element is removed: then the layer inside gets it.
 pub fn node_of(e: w2f.format.Element, mut warnings: Vec<str>) -> Option<w2f.format.Node> {
     let made = layer_of(e, mut warnings) ?? return .None
+    if hover_of(e, made, mut warnings) is .Some(look) {
+        made.hover = [look]
+        made.source = e.source.clone()
+    }
     if made.link.is_empty() { made.link = e.link.clone() }
     .Some(made)
+}
+
+/// The look of a button under the mouse. `.None` also if Figma would show no difference.
+priv fn hover_of(e: w2f.format.Element, normal: w2f.format.Node, mut warnings: Vec<str>) -> Option<w2f.format.Node> {
+    if e.hover.is_empty() { return .None }
+    let under = e.hover[0].clone()
+    // It must keep its frame too, even if it shows no box under the mouse. See `is_bare`.
+    under.hover = [e.hover[0].clone()]
+    let look = layer_of(under, mut warnings) ?? return .None
+    if look == normal { return .None }
+    look.x = 0.0
+    look.y = 0.0
+    .Some(own_size(Kid { node: look, width_set: under.width_set, height_set: under.height_set }))
 }
 
 priv fn layer_of(e: w2f.format.Element, mut warnings: Vec<str>) -> Option<w2f.format.Node> {
@@ -77,6 +94,7 @@ pub fn layer_name(e: w2f.format.Element) -> str {
 /// `true` if the element shows nothing itself and only holds other elements.
 pub fn is_bare(e: w2f.format.Element) -> bool {
     let quiet: Vec<str> = []
+    if !e.hover.is_empty() { return false }
     if e.tag == "img" || !e.control.is_empty() || !e.image.is_empty() || opacity(e) < 1.0 { return false }
     for side in e.css.padding { if px(side) > 0.0 { return false } }
     box_fills(e.css, "", "", mut quiet).is_empty() && quiet.is_empty()

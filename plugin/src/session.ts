@@ -1,6 +1,7 @@
 // One import with all its frames: finds the frames to update, and places the new ones.
 import { buildLayers, type Link } from "./build.ts";
-import { findFrames, fingerprint, importedFrames, isChanged, isFrom, readOrigin, setLink, writeOrigin, type Outer } from "./origin.ts";
+import { Components } from "./components.ts";
+import { findFrames, fingerprint, importedFrames, isChanged, isFrom, keepUnchanged, readOrigin, setLink, writeOrigin, type Outer } from "./origin.ts";
 import { Board, pushDown, type Box } from "./places.ts";
 import { Styles, type Copies } from "./styles.ts";
 import type { Layers } from "./types.ts";
@@ -17,6 +18,12 @@ const boxOf = (node: SceneNode): Box => {
   const { x, y, width, height } = node.absoluteBoundingBox ?? node;
   return { x, y, width, height };
 };
+// The space that all these boxes use.
+function around(boxes: Box[]): Box | null {
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.max(...boxes.map((b) => b.y + b.height)) - y };
+}
 const keyOf = (job: { page: string; width: number }) => `${job.width} ${job.page}`;
 
 export class Session {
@@ -31,6 +38,7 @@ export class Session {
   #jobs: Job[];
   #copies: Copies = "none";
   #styles: Styles | null = null;
+  #components: Components | null = null;
   #touched: Outer[] = [];
   #selection: string;
   #links: { job: Job; frame: Outer; links: Link[] }[] = [];
@@ -72,9 +80,23 @@ export class Session {
     this.#styles = await Styles.load(this.#api, this.#folder);
   }
 
-  // The names of variables and text styles that the owner changed by hand.
+  // Buttons with a hover look become components. Must come before `check`.
+  async useComponents() {
+    this.#components = await Components.load(this.#api, this.#folder, this.#page);
+    // A larger button moves its neighbours in every frame. That is no change by the owner.
+    this.#components.around = () => {
+      const targets = [...this.#targets.values()].filter(({ frame, print }) => !frame.removed && fingerprint(frame) === print);
+      const done = keepUnchanged(importedFrames(this.#page).filter((f) => isFrom(f, { folder: this.#folder })));
+      return () => {
+        done();
+        for (const target of targets) target.print = fingerprint(target.frame);
+      };
+    };
+  }
+
+  // The names of variables, text styles and components that the owner changed by hand.
   changedStyles(): string[] {
-    return this.#styles?.changed() ?? [];
+    return [...(this.#styles?.changed() ?? []), ...(this.#components?.changed() ?? [])];
   }
 
   check(): { existing: number; questions: Question[] } {
@@ -104,7 +126,7 @@ export class Session {
       oldName = target.frame.name;
       isOwnName = readOrigin(target.frame)?.name !== oldName;
       return target.frame;
-    }, this.#styles, this.#copies);
+    }, this.#styles, this.#copies, this.#components, keyOf(job));
     const { frame } = built, updated = frame === target?.frame, ending = `, ${job.width}`;
     if (isOwnName) frame.name = oldName;
     else if (this.#manyWidths || oldName.endsWith(ending)) frame.name += ending;
@@ -120,7 +142,12 @@ export class Session {
 
   async end(): Promise<Left[]> {
     this.#styles?.end();
-    this.#arrange();
+    try {
+      // First, because a new frame for the components must not be in the way of the pages.
+      await this.#components?.end(this.#copies, around(this.#own().map(boxOf)));
+    } finally {
+      this.#arrange();
+    }
     return this.#connect();
   }
 

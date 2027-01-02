@@ -90,3 +90,9 @@ test("a frame with the name of the plugin is preferred to a renamed copy, and eq
   imported(api, 0, 900);
   assert.equal(findFrames(api.currentPage, from).equal, 2);
 });
+
+test("the fingerprint of a frame without instances stays the same in new versions of the plugin", () => {
+  const { frame, text } = imported(fakeFigma());
+  text.reactions = [{ trigger: null }];
+  assert.equal(fingerprint(frame), "1tmp329");
+});

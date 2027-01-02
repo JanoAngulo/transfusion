@@ -115,6 +115,10 @@ pub struct Node {
     /// The address that the whole layer leads to, or empty.
     pub link: str = ""
     pub children: Vec<Node> = []
+    /// Empty, or the same button with its look under the mouse. Its `x` and `y` are 0.
+    pub hover: Vec<Node> = []
+    /// Only with `hover`: the tag and the classes of the button in the page.
+    pub source: str = ""
 }
 
 /// A colour with its name in the CSS of the page, such as `--brand`.

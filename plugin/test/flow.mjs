@@ -211,6 +211,32 @@ try {
   await wait(1000);
   await until(/empty/);
   assert.equal(await run('document.getElementById("styles").checked'), true);
+
+  // Buttons with a hover look become instances of one component. A change by hand brings one question.
+  await choose(resolve("../testdata/pages/hover"));
+  assert.equal(await run('document.getElementById("hover").checked'), false);
+  await click("#styles"); await click("#allPages");
+  const kinds = (type) => run(`(() => { const visit = (n) => [...(n.type === "${type}" ? [n.name] : []), ...n.children.flatMap(visit)]; return figma.currentPage.children.flatMap(visit); })()`);
+  await click("#go"); await until(/working/); await until(/done|list|error/);
+  assert.deepEqual(await kinds("COMPONENT_SET"), []);
+  await click("#other"); await until(/ready/);
+  await click("#hover"); await picture("hover");
+  await click("#go"); await until(/working/); await until(/done|list|error/);
+  const groups = await kinds("COMPONENT_SET");
+  assert.deepEqual(groups, ["btn", "hover:bg-red", "grow"]);
+  assert.deepEqual(await kinds("INSTANCE"), ["btn", "btn", "btn", "hover:bg-red", "grow"]);
+  await click("#again"); await until(/working/); await until(/done|list|error/); // No question.
+  assert.deepEqual(await kinds("COMPONENT_SET"), groups);
+  await run('figma.currentPage.children.find((n) => n.name === "Components").children[0].children[0].fills = []');
+  await click("#again"); await wait(300);
+  assert.equal(await text("askTitle"), "Replace your changes?");
+  assert.equal(await text("askList"), "btn: you changed it in Figma");
+  await click('#ask button[value="replace"]'); await until(/working/); await until(/done|list|error/);
+  assert.equal(await run('figma.currentPage.children.find((n) => n.name === "Components").children[0].children[0].fills.length'), 1);
+  await call("Page.reload");
+  await wait(1000);
+  await until(/empty/);
+  assert.deepEqual(await run('["styles", "hover"].map((id) => document.getElementById(id).checked)'), [false, true]);
   assert.deepEqual(errors, []);
   console.log("ok   the whole flow");
 } catch (error) {

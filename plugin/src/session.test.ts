@@ -224,3 +224,87 @@ test("a change during the import still brings the question after the links are t
   await session.end();
   assert.deepEqual(check(api, job("a", 1440)).questions.map((q) => q.why), ["changed"]);
 });
+
+// ---- Hover states ---------------------------------------------------------------------------
+
+const color = (r: number, g: number) => [{ stops: [{ at: 0, color: { r, g, b: 0, a: 1 } }], angle: 0, image: "" }];
+const line = { direction: "row" as const, gap: 0, padding: [8, 16, 8, 16], justify: "center" as const, align: "center" as const };
+function button(words: string, part: object = {}, g = 0) {
+  const look = (r: number) => node({ name: "btn", x: 20, y: 30, w: 90, h: 40, size_x: "hug", size_y: "hug", layout: [line], fills: color(r, g), children: [node({ kind: "text", size_x: "hug", text_align: "center", text: [span(words)] })] });
+  return { ...look(1), source: "button btn", hover: [{ ...look(0.5), x: 0, y: 0 }], ...part };
+}
+async function runButtons(api: any, pages: Record<string, any[]>, copies: "none" | "all" = "none", layout: any[] = []) {
+  const jobs = Object.keys(pages).map((page) => job(page, 1440)), session = new Session(api, "site", jobs);
+  await session.useComponents();
+  const asked = { frames: session.check().questions.map((q) => q.page), names: session.changedStyles() };
+  session.start(copies);
+  const built = [];
+  for (const j of jobs) built.push(await session.build(j, { version: 1, images: [], warnings: [], colors: [], root: node({ name: j.page, w: 1440, h: 100, layout, children: pages[j.page] }) }));
+  const left = await session.end();
+  assert.deepEqual([...built.flatMap((b) => b.warnings), ...left], []);
+  return { asked, built };
+}
+const none = { frames: [], names: [] };
+const frameOf = (api: any, name: string) => api.currentPage.children.find((f: any) => f.name === name);
+
+test("a button with a hover look becomes an instance at its place", async () => {
+  const api = fakeFigma(), { built } = await runButtons(api, { a: [button("Buy")] });
+  const [layer] = frameOf(api, "a").children;
+  assert.deepEqual([layer.type, layer.name, layer.x, layer.y, layer.layoutSizingHorizontal, layer.children[0].characters], ["INSTANCE", "btn", 20, 30, "HUG", "Buy"]);
+  assert.equal(built[0].count, 2);
+  await runButtons(api, { b: [button("Buy", { size_x: "fill" })] }, "none", [line]);
+  assert.equal(frameOf(api, "b").children[0].layoutSizingHorizontal, "FILL");
+  assert.equal(frameOf(api, "Components").children.length, 1);
+});
+
+test("without the choice, a button stays a normal layer", async () => {
+  const api = fakeFigma(), session = new Session(api, "site", [job("a", 1440)]);
+  await session.build(job("a", 1440), { version: 1, images: [], warnings: [], colors: [], root: node({ name: "a", children: [button("Buy")] }) });
+  await session.end();
+  assert.deepEqual([frameOf(api, "a").children[0].type, api.currentPage.children.length], ["FRAME", 1]);
+});
+
+test("a linked button keeps its hover effect, and an update brings no question", async () => {
+  const api = fakeFigma(), pages = { a: [button("Go", { link: "b" })], b: [button("Back", { link: "a" })] };
+  for (let round = 0; round < 2; round += 1) {
+    assert.deepEqual((await runButtons(api, pages)).asked, none);
+    const [layer] = frameOf(api, "a").children, [set] = frameOf(api, "Components").children;
+    assert.deepEqual(layer.reactions.map((r: any) => [r.trigger.type, r.actions[0].destinationId]), [["ON_HOVER", set.children[1].id], ["ON_CLICK", frameOf(api, "b").id]]);
+  }
+  assert.deepEqual((await runButtons(api, pages)).asked, none);
+});
+
+test("what the owner changes on an instance brings the question", async () => {
+  const changes: ((l: any) => void)[] = [
+    (l) => { l.reactions = l.reactions.slice(1); }, (l) => { l.reactions = l.reactions.slice(0, 1); }, (l) => { l.children[0].characters = "Mine"; },
+    (l) => { l.fills = []; l.overrides = [{ id: l.id, overriddenFields: ["fills"] }]; }, (l) => { l.x = 300; }, (l) => { l.opacity = 0.5; l.overrides = [{ id: l.id, overriddenFields: ["opacity"] }]; },
+    (l) => { const [r, ...rest] = structuredClone(l.reactions); r.actions[0].transition = { type: "SMART_ANIMATE" }; l.reactions = [r, ...rest]; l.overrides = [{ id: l.id, overriddenFields: ["reactions"] }]; },
+    (l) => { const [t] = l.children; t.ranges = [{ start: 0, end: 1, fontSize: 30 }, { start: 1, end: 2, fontSize: 16 }]; l.overrides = [{ id: t.id, overriddenFields: ["characters", "styledTextSegments"] }]; },
+  ];
+  for (const change of changes) {
+    const api = fakeFigma(), pages = { a: [button("Go", { link: "b" })], b: [] };
+    await runButtons(api, pages);
+    change(frameOf(api, "a").children[0]);
+    assert.deepEqual(check(api, job("a", 1440)).questions.map((q) => q.why), ["changed"], String(change));
+  }
+});
+
+test("another look of a shared button brings no question and no copies, also if its neighbours move", async () => {
+  const api = fakeFigma();
+  await runButtons(api, { a: [button("Go"), node({ name: "next" })], b: [button("Go"), node({ name: "next" })] });
+  const [normal] = frameOf(api, "Components").children[0].children, resize = normal.resize.bind(normal);
+  normal.resize = (w: number, h: number) => { resize(w, h); for (const name of ["a", "b"]) frameOf(api, name).children[1].x = 77; };
+  const { asked, built } = await runButtons(api, { a: [button("Go", {}, 1), node({ name: "next" })] });
+  assert.deepEqual([asked, built[0].updated, built[0].isLate], [none, true, false]);
+  assert.equal(frameOf(api, "b").children[1].x, 77);
+  assert.deepEqual(check(api, job("b", 1440)).questions, []);
+});
+
+test("the Components frame is no page, and pages keep their places", async () => {
+  const api = fakeFigma(), pages = { a: [button("Go")], b: [button("Go")] };
+  await runButtons(api, pages);
+  const first = boxes(api);
+  await runButtons(api, pages);
+  assert.deepEqual(boxes(api), first);
+  assert.deepEqual(first.filter((b: any) => b[0] !== "Components").map((b: any) => b.slice(1, 3)), [[0, 0], [0, 200]]);
+});

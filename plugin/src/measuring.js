@@ -348,6 +348,64 @@ function svgText(element, rect) {
   return copy.outerHTML;
 }
 
+// ---- Hover -------------------------------------------------------------------------------
+
+let withHover = window.__w2fHover === true;
+
+// No script can move the real mouse. So every `:hover` rule gets a marker instead, which has the same
+// weight in CSS. In a name such as `.hover\:bg-red:hover`, only the last one is the real `:hover`.
+function markHoverRules() {
+  const visit = (rules) => {
+    for (const rule of rules) {
+      if (rule.selectorText && rule.selectorText.includes(':hover')) {
+        rule.selectorText = rule.selectorText.replace(/(?<!\\):hover(?![\w-])/g, '[data-w2f-hover]');
+      }
+      if (rule.cssRules) visit(rule.cssRules);
+    }
+  };
+  for (const sheet of [...doc.styleSheets, ...doc.adoptedStyleSheets]) {
+    try { visit(sheet.cssRules); } catch { /* A style from another website, which nobody may read. */ }
+  }
+  // A marked button must have its last look at once.
+  const rule = doc.createElement('style');
+  rule.textContent = '*,*::before,*::after{transition:none!important}';
+  doc.documentElement.append(rule);
+}
+
+function isButton(element, captured) {
+  if (captured.tag === 'button') return true;
+  if (captured.tag === 'input') return /^(button|submit|reset)$/.test(element.type);
+  if (captured.tag !== 'a' || !element.hasAttribute('href')) return false;
+  const { background_color: color, background_image: picture, box_shadow: shadow, border_width: widths, border_style: styles } = captured.css;
+  const hasBox = !/[,/] 0\)$|transparent/.test(color) || picture !== 'none' || shadow !== 'none'
+    || widths.some((w, i) => px(w) && styles[i] !== 'none');
+  // A link with more than one line is a card.
+  const texts = (e) => (e.tag === '#text' ? [e] : e.children.flatMap(texts)), all = texts(captured);
+  return hasBox && all.length <= 1 && all.every((t) => t.line_count <= 1);
+}
+
+const MOVES = ['transform', 'translate', 'scale', 'rotate'];
+
+// The look of a button under the mouse, or `null` if it stays the same.
+async function hoverOf(element, captured) {
+  const before = element.getAttribute('style'), cs = win.getComputedStyle(element);
+  const normal = MOVES.map((name) => cs[name]);
+  element.setAttribute('data-w2f-hover', '');
+  const left = MOVES.flatMap((name, i) => (cs[name] === normal[i] ? [] : [`${name}: ${cs[name].slice(0, 80)}`]));
+  // A larger or moved button would give wrong sizes.
+  MOVES.forEach((name, i) => element.style.setProperty(name, normal[i], 'important'));
+  withHover = false;
+  try {
+    const look = await readElement(element);
+    if (look) look.css.unsupported.push(...left);
+    return look && JSON.stringify(look) !== JSON.stringify(captured) ? look : null;
+  } finally {
+    withHover = true;
+    element.removeAttribute('data-w2f-hover');
+    if (before === null) element.removeAttribute('style'); else element.setAttribute('style', before);
+  }
+}
+
 const nameOf = (e) => e.getAttribute('data-name') || e.getAttribute('aria-label') || e.id || e.classList[0] || '';
 
 async function readElement(element) {
@@ -391,7 +449,12 @@ async function readElement(element) {
   const background = /url\("([^"]+)"\)/.exec(cs.backgroundImage);
   if (background && !result.image) result.image = await addImage(background[1], rect);
   const shown = seen(rect) && cs.visibility !== 'hidden';
-  return shown || result.children.length ? result : null;
+  if (!shown && !result.children.length) return null;
+  if (withHover && shown && isButton(element, result)) {
+    const look = await hoverOf(element, result);
+    if (look) Object.assign(result, { hover: [look], source: [tag, ...element.classList].join(' ') });
+  }
+  return result;
 }
 
 // Waits until the browser has drawn the page again. Observers in the page run only then.
@@ -437,6 +500,7 @@ async function settle() {
   if (window.name === 'copy') return void await settle();
   const timedOut = await Promise.race([settle().then(() => false), wait(LIMIT_MS).then(() => true)]);
   win.scrollTo(0, 0);
+  if (withHover) markHoverRules();
   replacePseudo();
   const root = await readElement(doc.documentElement);
   if (!root) return send('error: the page is empty');

@@ -47,6 +47,12 @@ The plugin knows a page by its folder name, file name and width. If two projects
 > [!WARNING]
 > The scripts of a page run as soon as you choose it, for the preview. They run again during the import, and in a copy for the 3D view of the layers. They can use the internet. They cannot reach your Figma file. Import only pages that you trust.
 
+## Hover states
+
+Turn on "Hover states" to turn buttons with a CSS `:hover` look into components with a Default and a Hover variant. In the prototype, they change under the mouse. Equal buttons share one component, and each keeps its own words. The components are in a frame "Components" beside the pages.
+
+If the CSS of a button changes, the next import changes its component, also in frames that you do not import. The plugin asks first if you changed the component in Figma. If the classes of the button change too, it makes a new component. At the end of an import, the plugin removes its own components that have no instances, but never one that you changed.
+
 ## Limits
 
 - Projects made with Vue, Nuxt or Next.js must be built to HTML first. Scripts that import other local files do not run, and an app that chooses its page from the address can show its "not found" page.
@@ -54,7 +60,8 @@ The plugin knows a page by its folder name, file name and width. If two projects
 - Pictures and data that a script loads from the folder while the page runs are missing. Pictures in the HTML and in the styles work, but not parts of a drawing from another file (`<use href="icons.svg#name">`).
 - CSS grid sections and wrapped flex rows keep exact positions instead of auto layout.
 - Filters, blend modes and animations are left out, with a warning.
-- Hover states are not converted. Import the page again with another width for a small screen.
+- Hover states: only buttons, and links that look like one, with CSS `:hover`. Effects by a script, on `::before` and `::after`, or from a card around the button are left out, and so are animation times.
+- For a small screen, import the page again with another width.
 - Pictures from other websites arrive only if that website lets other pages read them.
 
 ## Build

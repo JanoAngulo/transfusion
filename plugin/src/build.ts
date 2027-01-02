@@ -1,19 +1,21 @@
 // Creates Figma layers from the layer format. It makes no decisions about the layout: Blood did that.
+import type { Components, Draw } from "./components.ts";
 import type { Outer } from "./origin.ts";
 import type { Copies, Look, Styles } from "./styles.ts";
 import type { Color, Fill, Layers, Layout, Node, Stroke, TextSpan } from "./types.ts";
 
-type Built = Outer | TextNode | RectangleNode;
+type Built = Outer | InstanceNode | TextNode | RectangleNode;
 type Place = { x: number; y: number };
 type Measure = (made: SceneNode) => Rect | null;
-type Context = { api: PluginAPI; images: Map<string, string>; fonts: Fonts; warnings: string[]; count: number; placed: { made: Built; wanted: Place }[]; links: Link[]; styles: Styles | null; looks: { text: TextNode; start: number; end: number; style: string }[] };
+type Context = { api: PluginAPI; images: Map<string, string>; fonts: Fonts; warnings: string[]; count: number; placed: { made: Built; wanted: Place }[]; links: Link[]; styles: Styles | null; components: Components | null; looks: { text: TextNode; start: number; end: number; style: string }[] };
 // A layer that leads to another page of the folder.
 export type Link = { layer: SceneNode & ReactionMixin; page: string };
 
 // `into` gives an old frame that gets the new content and stays where it is. It is asked at the last
 // moment, when nothing can fail or change any more. `measure` tells where a layer is on the page. Only
-// the tests use another one. `styles` is `null` if the owner does not want variables and text styles.
-export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measure = (made) => made.absoluteBoundingBox, into: () => Outer | null = () => null, styles: Styles | null = null, copies: Copies = "none") {
+// the tests use another one. `styles` is `null` if the owner does not want variables and text styles,
+// and `components` if they do not want hover states. `job` is the page and its width.
+export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measure = (made) => made.absoluteBoundingBox, into: () => Outer | null = () => null, styles: Styles | null = null, copies: Copies = "none", components: Components | null = null, job = "") {
   const warnings: string[] = [];
   const fonts = await loadFonts(layers.root, api, warnings);
   const images = new Map<string, string>();
@@ -24,8 +26,9 @@ export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measu
       warnings.push(`Figma refused a picture: ${error instanceof Error ? error.message : error}`);
     }
   }
-  const context: Context = { api, images, fonts, warnings, count: 0, placed: [], links: [], styles, looks: [] };
+  const context: Context = { api, images, fonts, warnings, count: 0, placed: [], links: [], styles, components, looks: [] };
   styles?.begin(layers.colors, copies, warnings);
+  await components?.prepare(layers.root, job, copies, { draw: drawer(context), imageKey: (id) => images.get(id) ?? "", styled: styles !== null, warnings });
   const fresh = api.createFrame();
   let frame: Outer = fresh;
   try {
@@ -44,6 +47,20 @@ export async function buildLayers(layers: Layers, api: PluginAPI, measure: Measu
   }
   return { frame, count: context.count, warnings, links: context.links, shift: largestShift(frame, context, measure) };
 }
+
+// Draws a variant of a component with the fonts, pictures and styles of this page.
+const drawer = (page: Context): Draw => async (into, node) => {
+  const context: Context = { ...page, count: 0, placed: [], links: [], looks: [], components: null };
+  const fresh = page.api.createFrame();
+  try {
+    fillFrame(fresh, node, context, { x: 0, y: 0 });
+    setSizes(fresh, node, false);
+    moveInto(into, fresh, node, context);
+  } finally {
+    fresh.remove();
+  }
+  await setLooks(context);
+};
 
 // Figma sets text styles only with a pause. The layers have the same look already, so nothing moves.
 async function setLooks({ looks, warnings }: Context) {
@@ -98,8 +115,10 @@ function largestShift(frame: Outer, context: Context, measure: Measure) {
 
 function buildChild(node: Node, parent: Outer, context: Context, parentPlace: Place) {
   const { api } = context;
+  const instance = instanceOf(node, context);
   let made: Built;
-  if (node.kind === "text") made = api.createText();
+  if (instance) made = instance;
+  else if (node.kind === "text") made = api.createText();
   else if (node.kind === "image") made = api.createRectangle();
   else if (node.kind === "vector") made = drawing(node, context);
   else made = api.createFrame();
@@ -109,7 +128,8 @@ function buildChild(node: Node, parent: Outer, context: Context, parentPlace: Pl
   context.placed.push({ made, wanted });
   if (node.link) context.links.push({ layer: made, page: node.link });
 
-  if (node.kind === "text") fillText(made as TextNode, node, context);
+  if (instance) context.count += 1;
+  else if (node.kind === "text") fillText(made as TextNode, node, context);
   else if (node.kind === "image") fillBox(made as RectangleNode, node, context);
   else if (node.kind === "frame") fillFrame(made as FrameNode, node, context, wanted);
   else {
@@ -119,6 +139,16 @@ function buildChild(node: Node, parent: Outer, context: Context, parentPlace: Pl
   }
 
   settle(made, node, parent);
+}
+
+function instanceOf(node: Node, { components, warnings }: Context): InstanceNode | null {
+  if (!node.hover.length) return null;
+  try {
+    return components?.instance(node) ?? null;
+  } catch (error) {
+    warnings.push(`Figma refused a component: ${error instanceof Error ? error.message : error}`);
+    return null;
+  }
 }
 
 // The size and the place of a layer in its parent.
@@ -298,6 +328,7 @@ async function loadFonts(root: Node, api: PluginAPI, warnings: string[]): Promis
   // A new text layer uses Inter Regular, so Figma wants it even if the page does not use it.
   const needed = new Map([["Inter Regular", { family: "Inter", style: "Regular" }]]);
   const visit = (node: Node) => {
+    node.hover.forEach(visit);
     for (const span of node.text) {
       if (!families.has(span.family.toLowerCase())) {
         const message = `font ${span.family} is not installed, Inter is used`;

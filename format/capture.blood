@@ -92,6 +92,10 @@ pub struct Element {
     pub text: Vec<TextRun> = []
     pub line_count: u64 = 0
     pub children: Vec<Element> = []
+    /// Empty, or the same button with its look under the mouse.
+    pub hover: Vec<Element> = []
+    /// Only with `hover`: the tag and the classes. It finds the button again when its look changed.
+    pub source: str = ""
 }
 
 /// One picture. `base64` holds the bytes of a PNG or JPEG file.

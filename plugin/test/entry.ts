@@ -9,7 +9,7 @@ addEventListener("message", async ({ source, data }) => {
   document.body.append(frame);
   try {
     const files = data.files.map(({ path, bytes }: { path: string; bytes: ArrayBuffer }) => ({ path, file: new Blob([bytes]) }));
-    parent.postMessage({ layers: await importPage(files, "index.html", frame, (s) => steps.push(s), new AbortController().signal) }, "*");
+    parent.postMessage({ layers: await importPage(files, "index.html", frame, (s) => steps.push(s), new AbortController().signal, data.hover) }, "*");
   } catch (error) { parent.postMessage({ error: `${steps.at(-1)} ${error}` }, "*"); }
   frame.remove();
 });

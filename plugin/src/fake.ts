@@ -4,7 +4,7 @@ import type { Node, TextSpan } from "./types.ts";
 export function node(part: Partial<Node>): Node {
   return {
     kind: "frame", name: "", x: 0, y: 0, w: 10, h: 10, fills: [], stroke: [], radius: [], shadows: [], clip: false, opacity: 1,
-    layout: [], size_x: "fixed", size_y: "fixed", absolute: false, text: [], text_align: "left", image_fit: "fill", svg: "", link: "", children: [], ...part,
+    layout: [], size_x: "fixed", size_y: "fixed", absolute: false, text: [], text_align: "left", image_fit: "fill", svg: "", link: "", children: [], hover: [], source: "", ...part,
   };
 }
 
@@ -13,6 +13,7 @@ export function span(text: string, part: Partial<TextSpan> = {}): TextSpan {
 }
 
 let nodes = 0;
+const instances = new WeakMap<FakeNode, FakeNode[]>(); // The instances of each component.
 class FakeNode {
   id = `node-${++nodes}`;
   children: FakeNode[] = [];
@@ -35,8 +36,40 @@ class FakeNode {
   setPluginData(key: string, value: string) { this.data.set(key, value); }
   getPluginData(key: string) { return this.data.get(key) ?? ""; }
   appendChild(child: FakeNode) { this.insertChild(this.children.length, child); }
-  insertChild(index: number, child: FakeNode) { child.leave(); child.parent = this; this.children.splice(index, 0, child); }
-  private leave() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+  insertChild(index: number, child: FakeNode) { 
+    if (this.type === "INSTANCE" && this.overrides) throw new Error("an instance cannot get new layers");
+    child.leave(); child.parent = this; this.children.splice(index, 0, child);
+    this.renew();
+  }
+  private leave() {
+    const { parent } = this;
+    if (parent) parent.children = parent.children.filter((c) => c !== this);
+    this.parent = null;
+    parent?.renew();
+  }
+  // Like Figma: other layers in a component replace the ones in its instances, with their words.
+  private renew(which = instances.get(this) ?? []) {
+    for (const made of which) {
+      made.children = this.children.map((c) => c.clone());
+      for (const child of made.children) child.parent = made;
+    }
+  }
+  createInstance(): FakeNode {
+    const made = new FakeNode("INSTANCE", this.loaded);
+    made.layoutMode = this.layoutMode;
+    Object.assign(made, { width: this.width, height: this.height, name: this.name, fills: this.fills, reactions: this.reactions, overrides: [] });
+    instances.set(this, [...(instances.get(this) ?? []), made]);
+    this.renew([made]);
+    let top: FakeNode = this;
+    while (top.parent) top = top.parent;
+    top.appendChild(made);
+    return made;
+  }
+  async getInstancesAsync() {
+    const isThere = (n: FakeNode | null): boolean => n !== null && !n.removed && (n.type === "PAGE" || isThere(n.parent));
+    return (instances.get(this) ?? []).filter(isThere);
+  }
+  resizeWithoutConstraints(w: number, h: number) { this.resize(w, h); }
   remove() { this.leave(); this.removed = true; }
   clone(): FakeNode {
     const copy = new FakeNode(this.type, this.loaded);
@@ -46,11 +79,14 @@ class FakeNode {
     return copy;
   }
   reactions: unknown[] = [];
-  async setReactionsAsync(value: { actions: { destinationId: string }[] }[]) {
+  async setReactionsAsync(value: { actions: { destinationId: string; navigation?: string }[] }[]) {
     let top: FakeNode = this;
     while (top.parent) top = top.parent;
-    const target = top.children.find((c) => c.id === value[0].actions[0].destinationId);
-    if (!target) throw new Error("the destination must be a frame on the same page");
+    for (const { actions: [{ destinationId, navigation }] } of value) {
+      const inside = (n: FakeNode): FakeNode[] => [n, ...n.children.flatMap(inside)];
+      const target = navigation === "CHANGE_TO" ? inside(top).find((c) => c.id === destinationId && c.parent?.type === "COMPONENT_SET") : top.children.find((c) => c.id === destinationId);
+      if (!target) throw new Error("the destination must be a frame on the same page, or a variant");
+    }
     this.reactions = value;
   }
   getStyledTextSegments() { return this.ranges; }
@@ -135,6 +171,18 @@ export function fakeFigma(fonts = ["Inter Regular", "Inter Bold"]): any {
     getLocalTextStylesAsync: async () => [...texts],
     createTextStyle: () => item(texts, "Style", { name: "", paragraphSpacing: 0, paragraphIndent: 0, textCase: "ORIGINAL" }),
     createFrame: () => make("FRAME"),
+    createPage: () => new FakeNode("PAGE", loaded),
+    createComponent: () => make("COMPONENT"),
+    combineAsVariants: (parts: FakeNode[], parent: FakeNode) => {
+      if (parts.some((p) => p.type !== "COMPONENT")) throw new Error("only components can be variants");
+      const top = (n: FakeNode): FakeNode => (n.parent ? top(n.parent) : n);
+      if (parts.some((p) => top(p) !== top(parent))) throw new Error("Grouped nodes must be in the same page as the parent");
+      const set = make("COMPONENT_SET");
+      parent.appendChild(set);
+      for (const part of parts) set.appendChild(part);
+      return set;
+    },
+    getNodeByIdAsync: async (id: string) => created.find((n) => n.id === id && !n.removed) ?? null,
     createText: () => make("TEXT"),
     createRectangle: () => make("RECTANGLE"),
     createNodeFromSvg: (svg: string) => { if (svg === "broken") throw new Error("bad svg"); return make("FRAME"); },

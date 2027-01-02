@@ -11,7 +11,7 @@ import type { Node } from "./types.ts";
 type Box = { x: number; y: number; w: number; h: number; kind: string; fill: boolean };
 type State = "empty" | "ready" | "working" | "done" | "list" | "error";
 type Frame = { page: string; width: number; node: string; text: string; bad: boolean; notes: Note[] };
-type Choice = { pages: string[]; widths: number[]; asNew: boolean; styles: boolean };
+type Choice = { pages: string[]; widths: number[]; asNew: boolean; styles: boolean; hover: boolean };
 type Data = {
   folder?: string; pages?: string[]; step?: number; title?: string; count?: number; placement?: string; hint?: string; whole?: boolean;
   notes?: Note[]; boxes?: Box[]; pageHeight?: number; error?: string; width?: number; head?: string; more?: boolean; updated?: boolean; frames?: Frame[];
@@ -25,14 +25,14 @@ declare const ui: {
   }) => void;
   ask: (questions: string[], frames: number) => Promise<string>;
   found: (existing: number) => void;
-  setLast: (widths: number[], styles: boolean) => void;
+  setLast: (widths: number[], styles: boolean, hover: boolean) => void;
   frame: HTMLIFrameElement;
   idle: () => void;
 };
 
 let files: Chosen[] = [], folder = "", pages: string[] = [];
 let whole = true; // A folder, and not single files.
-let last: Choice = { pages: [], widths: [], asNew: false, styles: false };
+let last: Choice = { pages: [], widths: [], asNew: false, styles: false, hover: false };
 let running = new AbortController();
 let imports = 0;
 const building = new Set<string>(); // The frames that Figma is still creating.
@@ -162,9 +162,9 @@ async function start(choice: Choice) {
   if (!jobs.length) return folderPicker.click();
   const many = jobs.length > 1, label = (job: { page: string; width: number }) => `${shorten(job.page, 24)}, ${job.width} px`;
 
-  send({ type: "remember", widths: choice.widths, styles: choice.styles });
+  send({ type: "remember", widths: choice.widths, styles: choice.styles, hover: choice.hover });
   let copies: "none" | "asked" | "all" = choice.asNew ? "all" : "none";
-  send({ type: "check", id, folder, jobs, styles: choice.styles });
+  send({ type: "check", id, folder, jobs, styles: choice.styles, hover: choice.hover });
   try {
     const { questions, styles, error } = await answer<Checked>(keyOf(id), signal);
     if (error) throw new Error(error);
@@ -187,7 +187,7 @@ async function start(choice: Choice) {
     const next = (now: number, boxes?: Box[]) =>
       ui.show("working", { step: (step = now), width: job.width, more, boxes, ...(many ? { head: `${at + 1} of ${jobs.length}: ${label(job)}` } : {}) });
     next(1);
-    const layers = await importPage(files, job.page, ui.frame, next, signal);
+    const layers = await importPage(files, job.page, ui.frame, next, signal, choice.hover);
     signal.throwIfAborted();
     const data: Data = { width: job.width, title: layers.root.name || job.page, boxes: boxesOf(layers.root), pageHeight: layers.root.h };
     next(4, data.boxes);
@@ -265,7 +265,7 @@ ui.on({
 window.addEventListener("message", (event: MessageEvent<{ pluginMessage?: ToWindow }>) => {
   const message = isInside(event.source, window) ? undefined : event.data?.pluginMessage;
   if (message?.type === "found" && message.id === looks) ui.found((message satisfies Found).existing);
-  if (message?.type === "remembered" && message.widths.length && !pages.length) ui.setLast(message.widths, message.styles);
+  if (message?.type === "remembered" && message.widths.length && !pages.length) ui.setLast(message.widths, message.styles, message.hover);
   if (message?.type !== "built" && message?.type !== "checked" && message?.type !== "ended") return;
   const key = keyOf(message.id, message.type === "built" ? message.job : undefined);
   building.delete(key);

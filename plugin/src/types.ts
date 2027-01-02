@@ -51,6 +51,8 @@ export type Node = {
   svg: string;
   link: string;
   children: Node[];
+  hover: Node[];
+  source: string;
 };
 
 export type ImageData = { id: string; mime: string; base64: string };

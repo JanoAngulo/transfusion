@@ -179,3 +179,34 @@ test "named colours are read, and other values are left out" {
     assert layers.colors[0].name == "--brand"
     assert layers.colors[0].color.r == 1.0
 }
+
+/// A button with this hover look.
+priv fn with_hover(button: w2f.format.Element, css: w2f.format.Css) -> w2f.format.Element {
+    w2f.format.Element { hover: [w2f.format.Element { css: css.clone(), ..button.clone() }], source: "button btn", ..button.clone() }
+}
+
+test "a button keeps its hover look" {
+    let button = filled("button", w2f.format.Rect { x: 50.0, y: 60.0, w: 100.0, h: 40.0 }, [])
+    let layer = convert(page([with_hover(button, w2f.format.Css { background_color: "rgb(255, 0, 0)" })]))?.root.children[0].clone()
+    assert layer.source == "button btn"
+    assert layer.hover.len() == 1
+    assert layer.hover[0].fills[0].stops[0].color.g == 0.0
+    assert layer.hover[0].x == 0.0
+    assert layer.hover[0].w == 100.0
+    assert layer.fills[0].stops[0].color.g == 1.0
+}
+
+test "a hover look that Figma cannot show is dropped with a note" {
+    let button = filled("button", w2f.format.Rect { w: 100.0, h: 40.0 }, [])
+    let css = w2f.format.Css { unsupported: ["transform: scale(1.1)"], ..button.css.clone() }
+    let layers = convert(page([with_hover(button, css)]))?
+    assert layers.root.children[0].hover.is_empty()
+    assert layers.warnings.contains("button: left out transform: scale(1.1)")
+}
+
+test "a button without a style of its own keeps its frame" {
+    let plain = w2f.format.Element { tag: "button", rect: w2f.format.Rect { w: 40.0, h: 20.0 }, children: [text(0.0, 0.0, 40.0, [run("Hi", "400")], 1)] }
+    let layer = convert(page([with_hover(plain, w2f.format.Css { background_color: "rgb(255, 0, 0)" })]))?.root.children[0].clone()
+    assert layer.kind == "frame"
+    assert layer.hover.len() == 1
+}

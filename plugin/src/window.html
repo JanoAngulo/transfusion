@@ -124,7 +124,7 @@ details[open]>summary::before{transform:rotate(45deg)}
 .sheetlist{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:6;border-radius:14px;background:var(--lifted);box-shadow:0 12px 36px rgba(0,0,0,.7);padding:8px}
 .pages{position:relative}
 .sheetlist div{max-height:196px;overflow-y:auto}
-.switch{grid-column:2;margin-top:8px}
+.switches{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:8px}
 .field .sheetlist label,.field .switch{display:flex;align-items:center;gap:11px;min-height:32px;padding:0 8px;border-radius:8px;color:var(--text);cursor:pointer}
 .sheetlist label:hover,.switch:hover{background:rgba(255,255,255,.07)}
 .sheetlist input,.switch input{flex:none;appearance:none;width:18px;height:18px;border:1.5px solid #9a9a9a;border-radius:5px}
@@ -243,7 +243,7 @@ select.well option{background:#191919;color:#f2f2f2}
       <div class="field"><span id="widthsLabel">Widths</span>
         <div class="presets" role="group" aria-labelledby="widthsLabel"><button type="button" data-w="1440">Desktop 1440</button><button type="button" data-w="768">Tablet 768</button><button type="button" data-w="390">Phone 390</button></div>
         <div class="size"><input class="well" id="width" type="number" min="200" max="4000" step="1" inputmode="numeric" placeholder="Other width" aria-label="Other width"><span>px</span></div>
-        <label class="switch" title="Colours become variables, and text gets text styles"><input type="checkbox" id="styles">Colour and text styles</label>
+        <div class="switches"><label class="switch" title="Colours become variables, and text gets text styles"><input type="checkbox" id="styles">Colour and text styles</label><label class="switch" title="Buttons become components with a Default and a Hover variant"><input type="checkbox" id="hover">Hover states</label></div>
         <p id="widthHint" role="status"></p>
       </div>
     </div>
@@ -277,10 +277,10 @@ select.well option{background:#191919;color:#f2f2f2}
    ui.preview(html, missing)  shows a page in the ready view. An empty text stops it.
    ui.on({folder, file, drop, page, select, import, again, back, up})
      up is the Back button. It gets the state that it leaves.
-     drop gets the files. A dropped folder goes to the field #folder-input. import and choice get {pages, widths, asNew, styles}.
+     drop gets the files. A dropped folder goes to the field #folder-input. import and choice get {pages, widths, asNew, styles, hover}.
      page gets the page to preview, and select gets the `node` of a frame in the list.
    A frame in the list is {page, width, node, text, bad, notes}. It cannot be clicked without `node`.
-   ui.setLast(widths, styles)  sets the choice of the last import before the first page is there.
+   ui.setLast(widths, styles, hover)  sets the choice of the last import before the first page is there.
    ui.found(n)  says how many of the chosen frames are already in Figma.
    ui.ask(lines, frames)  asks before something is replaced. The first `frames` lines are frames: "copies", "replace" or "".
    ui.frame  the iframe for the page. Set srcdoc or src on it, never move it.
@@ -457,7 +457,7 @@ function look(p) { if (p && p !== shown) { shown = p; call('page', p) } }
 function setAll(yes) { chosen = new Set(yes ? pages : []); for (const box of $('pageList').querySelectorAll('input')) box.checked = yes; count(); look(picked()[0]) }
 /* What the import does with frames that are already in Figma. */
 let asNew = false, old = 0, counted = 0
-const choice = () => ({pages: picked(), widths: allWidths(), asNew, styles: $('styles').checked})
+const choice = () => ({pages: picked(), widths: allWidths(), asNew, styles: $('styles').checked, hover: $('hover').checked})
 function found(existing) {
   const n = picked().length * allWidths().length, all = existing === n, spot = $('old'); old = existing
   if (!existing) asNew = false
@@ -481,8 +481,8 @@ function count() {
   return !why
 }
 /* The widths of the last import. A width without a button of its own goes into the field. */
-function setLast(list, styles) {
-  $('styles').checked = styles
+function setLast(list, styles, hover) {
+  $('styles').checked = styles; $('hover').checked = hover
   const own = [...document.querySelectorAll('[data-w]')].map(b => +b.dataset.w), rest = list.find(w => !own.includes(w))
   widths = new Set(list.filter(w => own.includes(w))); $('width').value = rest ?? ''; focus = allWidths()[0] ?? focus
 }

@@ -8,6 +8,7 @@ export type Outer = FrameNode | ComponentNode;
 
 const KEY = "origin"; // Figma shows this data only to this plugin.
 const LINK = "link"; // The frame that a layer leads to, if the plugin made the link.
+export const HOVER = "hover"; // The Hover variant of an instance that the plugin made.
 
 export function writeOrigin(frame: Outer, { folder, page, width }: Source, title: string, name = frame.name) {
   const origin: Origin = { folder, page, width, title, name, print: fingerprint(frame) };
@@ -41,19 +42,31 @@ const WORDS = [
   "fontName", "fontSize", "fills", "fillStyleId", "textStyleId", "lineHeight", "letterSpacing", "textDecoration", "textCase", "hyperlink",
   "listOptions", "indentation", "openTypeFeatures", "boundVariables",
 ] as const;
+// These changes on an instance come from the plugin, or count in another way.
+const COUNTED = new Set<string>(["name", "characters", "styledTextSegments", "reactions", "width", "height", "primaryAxisSizingMode", "counterAxisSizingMode", "pluginData"]);
 const PIXELS = new Set(["x", "y", "width", "height"]);
 
 // The browser types have a `Navigation` too, and TypeScript takes that one.
 const NAVIGATE = "NAVIGATE" as unknown as Navigation;
+export const CHANGE_TO = "CHANGE_TO" as unknown as Navigation;
 
 export async function setLink(layer: SceneNode & ReactionMixin, target: Outer) {
-  await layer.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: target.id, navigation: NAVIGATE, transition: null }] }]);
+  // A new list replaces the hover effect that an instance has from its component, so that one stays in it.
+  const hover = layer.reactions.filter((r) => r.trigger?.type === "ON_HOVER");
+  await layer.setReactionsAsync([...hover, { trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: target.id, navigation: NAVIGATE, transition: null }] }]);
   layer.setPluginData(LINK, target.id);
 }
 
 // The links of a layer without the one of the plugin, which comes back with every update. If the owner
 // removed or changed that one, it counts.
-function ownLinks(node: SceneNode, links: readonly Reaction[]): unknown {
+function ownLinks(node: SceneNode, all: readonly Reaction[]): unknown {
+  const variant = node.getPluginData(HOVER);
+  // A transition can come from the component. Only one on the instance itself is a change of it.
+  const isOwn = node.type === "INSTANCE" && node.overrides.some(({ id, overriddenFields }) => id === node.id && overriddenFields.includes("reactions"));
+  const isHover = ({ trigger, actions }: Reaction) => trigger?.type === "ON_HOVER" && actions?.length === 1 && actions[0].type === "NODE"
+    && actions[0].navigation === CHANGE_TO && actions[0].destinationId === variant && !(isOwn && actions[0].transition);
+  const links = variant ? all.filter((link) => !isHover(link)) : all;
+  if (variant && all.length - links.length !== 1) return ["changed", ...all];
   const target = node.getPluginData(LINK);
   if (!target) return links;
   if (links.length !== 1) return ["changed", ...links];
@@ -63,19 +76,50 @@ function ownLinks(node: SceneNode, links: readonly Reaction[]): unknown {
   return isSame ? [] : links;
 }
 
+const START = 5381;
+function mix(hash: number, text: string): number {
+  for (let i = 0; i < text.length; i += 1) hash = (Math.imul(hash, 33) ^ text.charCodeAt(i)) >>> 0;
+  return hash;
+}
+export const hashOf = (text: string): string => mix(START, text).toString(36);
+
+// `true` if the owner gave some of the words of an instance another look. Figma does not list these changes.
+export const hasOwnLook = (text: TextNode, fields: readonly string[]): boolean =>
+  fields.includes("styledTextSegments") && text.getStyledTextSegments([...WORDS]).length > 1;
+
 // A short number for everything that a person would see as a change. For the outer frame, `LAYER` does
 // not count: an update keeps its place, its links and its name.
 export function fingerprint(frame: Outer): string {
-  let hash = 5381;
+  let hash = START;
   const add = (value: unknown) => {
     // Figma gives a symbol for "mixed", and numbers with small errors.
     // A colour with a variable counts by its variable. The value belongs to the variable, see `styles.ts`.
     const simple = (_: string, v: any) => (typeof v === "number" ? Math.round(v * 100) / 100 : v?.boundVariables?.color ? { ...v, color: undefined } : v);
     const text = typeof value === "symbol" ? "mixed" : JSON.stringify(value, simple) ?? "";
-    for (let i = 0; i < text.length; i += 1) hash = (Math.imul(hash, 33) ^ text.charCodeAt(i)) >>> 0;
+    hash = mix(hash, text);
     hash = Math.imul(hash, 33) >>> 0; // Keeps "1", "2" and "12", "" apart.
   };
+  // An instance of the plugin follows its component, so only what the owner changed on it counts.
+  const visitInstance = (made: InstanceNode) => {
+    for (const key of LAYER) {
+      const value = (made as unknown as Record<string, unknown>)[key];
+      add(key === "reactions" ? ownLinks(made, made.reactions) : PIXELS.has(key) ? Math.round(value as number) : value);
+    }
+    add(made.layoutSizingHorizontal === "FIXED" ? Math.round(made.width) : 0);
+    add(made.layoutSizingVertical === "FIXED" ? Math.round(made.height) : 0);
+    const layersOf = (node: SceneNode): SceneNode[] => [node, ...("children" in node ? node.children.flatMap(layersOf) : [])];
+    const changes = new Map(made.overrides.map(({ id, overriddenFields }) => [id, overriddenFields as string[]]));
+    layersOf(made).forEach((layer, i) => {
+      const fields = changes.get(layer.id) ?? [];
+      if (layer.type === "TEXT") {
+        add(layer.characters);
+        if (hasOwnLook(layer, fields)) add(layer.getStyledTextSegments([...WORDS]));
+      }
+      for (const field of fields.filter((f) => !COUNTED.has(f)).sort()) add([i, field, (layer as unknown as Record<string, unknown>)[field]]);
+    });
+  };
   const visit = (node: SceneNode, isOuter: boolean) => {
+    if (node.type === "INSTANCE" && node.getPluginData(HOVER)) return visitInstance(node);
     for (const key of isOuter ? CONTENT : [...LAYER, ...CONTENT]) {
       let value: unknown;
       try { value = (node as unknown as Record<string, unknown>)[key]; } catch { /* Not every layer has every property. */ }
@@ -93,6 +137,14 @@ export function fingerprint(frame: Outer): string {
 }
 
 export const isChanged = (frame: Outer): boolean => readOrigin(frame)?.print !== fingerprint(frame);
+
+// For a change by the plugin itself: the frames that are unchanged now stay unchanged after it.
+export function keepUnchanged(frames: Outer[]): () => void {
+  const same = frames.filter((frame) => !isChanged(frame));
+  return () => {
+    for (const frame of same) frame.setPluginData(KEY, JSON.stringify({ ...readOrigin(frame)!, print: fingerprint(frame) }));
+  };
+}
 
 export function importedFrames(page: PageNode): Outer[] {
   const found = page.findAllWithCriteria({ types: ["FRAME", "COMPONENT"], pluginData: { keys: [KEY] } });
