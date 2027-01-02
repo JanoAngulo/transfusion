@@ -85,7 +85,7 @@ npm run test:window       # imports the test pages in a hidden Edge window
 npm run test:flow         # uses the real plugin window: choose, import, update, stop
 ```
 
-Want to learn Blood from this code? Start with [the reading guide](docs/reading-guide.md).
+The pages in `testdata/` are not in this repository, so tests that read them fail in a fresh clone.
 
 ## License
 
